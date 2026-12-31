@@ -295,7 +295,7 @@ class JarvisProductionAcceptanceTest {
         val clientContent = json.parseToJsonElement(turnJson).jsonObject["clientContent"]!!.jsonObject
         assertEquals(true, clientContent["turnComplete"]!!.jsonPrimitive.booleanOrNull)
 
-        assertEquals("gemini-3.8-flash", AgentPrefs.getBrainModel(context))
+        assertEquals("gemini-2.5-pro", AgentPrefs.getBrainModel(context))
         assertEquals(DetectedKeyKind.GEMINI, SmartVoiceKeyHub.detectProvider("AIzaSyD1234567890abcdefghijklmnopqrstuvwx"))
     }
 

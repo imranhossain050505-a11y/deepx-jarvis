@@ -20,9 +20,9 @@ class JarvisIdentityTest {
         JarvisIdentity.setNameFromSettings(context, "")
         assertEquals("I'm your personal Jarvis.",
             SmartLocalBrain.tryInstantSmallTalk(context, "Hey Jarvis, who are you?")?.reply)
-        assertTrue(JarvisIdentity.reply(context, "Aap kaun ho?")!!.contains("personal Jarvis"))
-        assertTrue(JarvisIdentity.reply(context, "आप कौन हैं?")!!.contains("जार्विस"))
-        assertTrue(JarvisIdentity.reply(context, "तिमी को हौ?")!!.contains("जार्विस"))
+        assertTrue(JarvisIdentity.reply(context, "Who are you?")!!.contains("personal Jarvis"))
+        assertTrue(JarvisIdentity.reply(context, "তুমি কে?")!!.contains("জারভিস"))
+        assertTrue(JarvisIdentity.reply(context, "Tumi ke?")!!.contains("জারভিস"))
     }
 
     @Test fun voiceCannotChangeNameButSettingsCan() {

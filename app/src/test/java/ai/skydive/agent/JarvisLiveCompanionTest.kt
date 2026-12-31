@@ -411,7 +411,7 @@ class JarvisLiveCompanionTest {
         assertEquals("music", ai.skydive.agent.capabilities.InstantIntentRouter.parseAction("open music")?.kind)
         assertEquals("music", ai.skydive.agent.capabilities.InstantIntentRouter.parseAction("play music")?.kind)
         assertEquals("music", ai.skydive.agent.capabilities.InstantIntentRouter.parseAction("music kholo")?.kind)
-        assertEquals("music", ai.skydive.agent.capabilities.InstantIntentRouter.parseAction("gana bajao")?.kind)
+        assertEquals("music", ai.skydive.agent.capabilities.InstantIntentRouter.parseAction("music chalao")?.kind)
     }
 
     @Test
@@ -622,22 +622,20 @@ class JarvisLiveCompanionTest {
         assertEquals("Body must NOT vibrate/pump on voice loudness", quietSpeak, loudSpeak, 0.0001f)
         assertTrue("Expected subtle calm poise <= 1.03x", quietSpeak in 1.0f..1.03f)
 
-        // 2. UniversalLanguageRouter detects Nepali vs Hindi vs Japanese vs Arabic vs English accurately
-        assertEquals("ne", ai.skydive.agent.core.UniversalLanguageRouter.detectLanguageCode("तिमी कस्तो छौ दाइ?"))
-        assertEquals("hi", ai.skydive.agent.core.UniversalLanguageRouter.detectLanguageCode("भाई क्या हाल है आज?"))
+        // 2. UniversalLanguageRouter detects Bangladeshi Bengali, Japanese, Arabic, and English accurately
+        assertEquals("bn", ai.skydive.agent.core.UniversalLanguageRouter.detectLanguageCode("তুমি কেমন আছো ভাই?"))
         assertEquals("ja", ai.skydive.agent.core.UniversalLanguageRouter.detectLanguageCode("こんにちは、元気ですか？"))
         assertEquals("ar", ai.skydive.agent.core.UniversalLanguageRouter.detectLanguageCode("مرحبا كيف حالك"))
-        assertEquals("en", ai.skydive.agent.core.UniversalLanguageRouter.detectLanguageCode("Hey brother, how are you?"))
+        assertEquals("en", ai.skydive.agent.core.UniversalLanguageRouter.detectLanguageCode("Hey brother, how are you?", preferredTag = "en-US"))
 
-        // 3. CompanionPersonaEngine builds Brother / Best Friend prompts with polyglot fluency & zero canned scripts
+        // 3. CompanionPersonaEngine builds Brother / Best Friend prompts with BD Bangla fluency & zero Hindi scripts
         val brotherPrompt = ai.skydive.agent.core.CompanionPersonaEngine.buildLiveCompanionPrompt(
             context = context,
             userName = "Dipesh",
             bond = ai.skydive.agent.core.RelationshipBond.BROTHER
         )
         assertTrue(brotherPrompt.contains("BROTHER"))
-        assertTrue(brotherPrompt.contains("UNIVERSAL POLYGLOT FLUENCY"))
-        assertTrue(brotherPrompt.contains("Nepali"))
+        assertTrue(brotherPrompt.contains("BANGLADESHI BENGALI"))
         assertFalse(brotherPrompt.contains("अरे बोल भाई"))
 
         // 4. Adaptive AEC real-time barge-in: rejects speaker echo on loudspeaker while accepting clear human interruption
@@ -846,9 +844,9 @@ class JarvisLiveCompanionTest {
             userName = "Dipesh",
             bond = ai.skydive.agent.core.RelationshipBond.AUTO
         )
-        assertTrue(livePrompt.contains("DUAL-BRAIN STATUS:"))
-        assertTrue(livePrompt.contains("run_parallel_dual_brain"))
-        assertTrue(livePrompt.contains("PARALLEL DUAL-BRAIN RULE"))
+        assertTrue(livePrompt.contains("BRAIN STATUS:"))
+        assertTrue(livePrompt.contains("FAST EXECUTION RULE:"))
+        assertTrue(livePrompt.contains("search_realtime_web"))
 
         val antiGemPrompt = ai.skydive.agent.core.AgentPrefs.connectPrompt(context)
         assertTrue(antiGemPrompt.contains("[REALTIME_QUERY]"))

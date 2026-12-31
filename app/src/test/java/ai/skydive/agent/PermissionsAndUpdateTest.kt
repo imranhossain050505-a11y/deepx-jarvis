@@ -37,7 +37,6 @@ class PermissionsAndUpdateTest {
             "SEND_SMS",
             "READ_SMS",
             "RECEIVE_SMS",
-            "READ_CONTACTS",
             "MANAGE_EXTERNAL_STORAGE",
             "READ_MEDIA_IMAGES",
             "READ_MEDIA_VIDEO",

@@ -22,14 +22,14 @@ class VoiceReliabilityTest {
     }
 
     @Test fun onsetHangoverAndServerVadAgree() {
-        assertEquals(220.0, JarvisLoudAudioEngine.speechThreshold(80.0), 0.01)
-        assertEquals(440.0, JarvisLoudAudioEngine.speechThreshold(200.0), 0.01)
-        assertEquals(40, JarvisLoudAudioEngine.SPEECH_ONSET_FRAMES * 20)
-        assertEquals(280, JarvisLoudAudioEngine.HANGOVER_FRAMES * 20)
+        assertEquals(340.0, JarvisLoudAudioEngine.speechThreshold(80.0), 0.01)
+        assertEquals(510.0, JarvisLoudAudioEngine.speechThreshold(200.0), 0.01)
+        assertEquals(60, JarvisLoudAudioEngine.SPEECH_ONSET_FRAMES * 20)
+        assertEquals(440, JarvisLoudAudioEngine.HANGOVER_FRAMES * 20)
         val packet = JarvisLiveAudioEngine.buildLiveSetupJson("test-live", "", "Kore",
             LiveVoiceMode.GEMINI_NATIVE_AUDIO, JsonArray(emptyList()))
-        assertTrue(packet.contains("START_SENSITIVITY_HIGH"))
-        assertTrue(packet.contains("\"silenceDurationMs\":280"))
+        assertTrue(packet.contains("START_SENSITIVITY_LOW"))
+        assertTrue(packet.contains("\"silenceDurationMs\":440"))
         assertEquals(15000, JarvisLiveAudioEngine.HEARTBEAT_TIMEOUT_MS)
         assertTrue(JarvisLiveAudioEngine.PING_INTERVAL_MS < JarvisLiveAudioEngine.HEARTBEAT_TIMEOUT_MS)
     }

@@ -155,7 +155,7 @@ class ParallelKnowledgeMatrixTest {
         val genCfg = setup["generationConfig"]!!.jsonObject
         assertEquals("TEXT", genCfg["responseModalities"]!!.jsonArray.first().jsonPrimitive.content)
         val tr = setup["inputAudioTranscription"]!!.jsonObject
-        assertEquals(0, tr["languageCodes"]!!.jsonArray.size)
+        assertEquals(listOf("bn-BD", "en-US"), tr["languageCodes"]!!.jsonArray.map { it.jsonPrimitive.content })
         val vocab = tr["customVocabulary"]!!.jsonArray.map { it.jsonPrimitive.content }
         assertEquals(listOf("Ratan Tata", "Deepx"), vocab)
 
@@ -193,8 +193,8 @@ class ParallelKnowledgeMatrixTest {
         ).jsonObject["setup"]!!.jsonObject
         val vocab = liveSetup["inputAudioTranscription"]!!.jsonObject["customVocabulary"]!!.jsonArray
             .map { it.jsonPrimitive.content }
-        assertTrue(vocab.contains("Ratan Tata"))
-        assertTrue(vocab.contains("Wikipedia"))
-        assertTrue(vocab.contains("Reddit"))
+        assertTrue(vocab.contains("বাংলাদেশ"))
+        assertTrue(vocab.contains("ঢাকা"))
+        assertTrue(vocab.contains("Deepx"))
     }
 }

@@ -19,7 +19,7 @@ class FastRouteTest {
         assertFalse(FastRoute.preferNetwork(QWEN_LOCAL,GEMINI_FREE,true,true))
     }
     @Test fun currentPublicQueries() {
-        for (q in listOf("Bitcoin price right now","Weather in Kathmandu today","आज सोने का भाव","आज का मौसम","live cricket score")) {
+        for (q in listOf("Bitcoin price right now","Weather in Kathmandu today","আজকের সোনার দাম","আজকের আবহাওয়া","live cricket score")) {
             val request=requireNotNull(BriefingRequest.parse(q)) { q }
             assertTrue(q, request.current && !request.canUseArticle)
         }

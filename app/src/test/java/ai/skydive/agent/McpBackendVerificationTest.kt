@@ -280,7 +280,7 @@ class McpBackendVerificationTest {
         sampleFile.writeText("hello skydive test")
         val confirmedDel = toolPayload("delete_file", buildJsonObject { put("path", sampleFile.path); put("confirmed", true) })
         val trashName = confirmedDel["trash_name"]?.jsonPrimitive?.contentOrNull
-        assertNotNull(trashName)
+        assertNotNull("delete_file returned: $confirmedDel", trashName)
         assertFalse(sampleFile.exists())
         val restored = toolPayload("restore_trashed_file", buildJsonObject { put("trash_name", trashName!!) })
         assertEquals(true, restored["ok"]?.jsonPrimitive?.booleanOrNull)
@@ -594,9 +594,9 @@ class McpBackendVerificationTest {
         )
 
         // Language routing
-        assertEquals("en", ai.skydive.agent.voice.CartesiaTtsClient.resolveLanguageCode("Hello friend", "en-IN"))
-        assertEquals("hi", ai.skydive.agent.voice.CartesiaTtsClient.resolveLanguageCode("नमस्ते दोस्त", "en-IN"))
-        assertEquals("ne", ai.skydive.agent.voice.CartesiaTtsClient.resolveLanguageCode("नमस्ते साथी", "ne-NP"))
+        assertEquals("en", ai.skydive.agent.voice.CartesiaTtsClient.resolveLanguageCode("Hello friend", "en-US"))
+        assertEquals("bn", ai.skydive.agent.voice.CartesiaTtsClient.resolveLanguageCode("হ্যালো বন্ধু", "bn-BD"))
+        assertEquals("ar", ai.skydive.agent.voice.CartesiaTtsClient.resolveLanguageCode("مرحبا صديقي", "ar-SA"))
 
         // Voice list parsing (including gender/locale) & structured error parsing (Cartesia-Version: 2026-08-14)
         val voices = ai.skydive.agent.voice.CartesiaTtsClient.parseVoicesJson(
@@ -639,7 +639,7 @@ class McpBackendVerificationTest {
             ai.skydive.agent.voice.SmartVoiceKeyHub.detectProvider("GEMINI_API_KEY=\"AIzaSyDummyKeyForUnitTestOnly123456789\"")
         )
         assertEquals(
-            "gemini-3.8-flash",
+            "gemini-2.5-pro",
             ai.skydive.agent.core.AgentPrefs.getBrainModel(prefsCtx)
         )
         assertEquals(
