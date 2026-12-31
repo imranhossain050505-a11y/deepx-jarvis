@@ -248,7 +248,8 @@ class JarvisLiveAudioEngine(
             voiceName: String,
             voiceMode: LiveVoiceMode,
             toolsPayload: JsonArray,
-            resumptionHandle: String? = null
+            resumptionHandle: String? = null,
+            languageCodes: List<String> = GeminiLiveTranscribeClient.DEFAULT_LANGUAGE_CODES
         ): String {
             val fullModel = if (model.startsWith("models/")) model else "models/$model"
             val modality = if (voiceMode == LiveVoiceMode.GEMINI_NATIVE_AUDIO || isNativeAudioOnlyModel(model)) {
@@ -274,15 +275,15 @@ class JarvisLiveAudioEngine(
                             })
                         }
                     })
-                    // Fast conversational VAD paired with strict local RMS+ZCR noise gate + audioStreamEnd
+                    // Balanced Bangla-friendly VAD: avoids noise triggers & never cuts off Bangla mid-sentence
                     put("realtimeInputConfig", buildJsonObject {
                         put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
                         put("automaticActivityDetection", buildJsonObject {
                             put("disabled", false)
-                            put("prefixPaddingMs", 60)
+                            put("prefixPaddingMs", 180)
                             put("silenceDurationMs", JarvisLoudAudioEngine.HANGOVER_FRAMES * 20)
-                            put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
-                            put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                            put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
+                            put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
                         })
                     })
                     if (systemPrompt.isNotBlank()) {
@@ -295,9 +296,13 @@ class JarvisLiveAudioEngine(
                     if (toolsPayload.isNotEmpty()) {
                         put("tools", toolsPayload)
                     }
-                    // Enable transcriptions + custom vocabulary biasing for crystal-clear Hindi/Hinglish proper nouns!
+                    // Bias live transcription toward Bangladeshi Bengali (bn-BD) and English with local vocabulary
                     put("inputAudioTranscription", buildJsonObject {
                         if (model.contains("3.8-live", ignoreCase = true) || model.contains("transcribe-live", ignoreCase = true)) {
+                            val langs = languageCodes.ifEmpty { GeminiLiveTranscribeClient.DEFAULT_LANGUAGE_CODES }
+                            put("languageCodes", buildJsonArray {
+                                langs.forEach { add(JsonPrimitive(it)) }
+                            })
                             put("customVocabulary", buildJsonArray {
                                 GeminiLiveTranscribeClient.DEFAULT_CUSTOM_VOCAB.forEach { add(JsonPrimitive(it)) }
                             })
@@ -369,10 +374,10 @@ class JarvisLiveAudioEngine(
             val low = raw.trim().lowercase(java.util.Locale.US)
             if (low.isEmpty()) return false
             val hints = listOf(
-                "screen", "स्क्रीन", "mera screen", "mere screen", "screen mai", "screen mein", "screen pe",
-                "kya chal raha", "kya dikh raha", "kya kya hai", "kya hai", "yaha kya", "yahan kya",
+                "screen", "স্ক্রিন", "স্ক্রিনে", "আমার স্ক্রিন", "কী চলছে", "কি চলছে", "কী আছে", "কি আছে",
+                "কি দেখা যাচ্ছে", "কী দেখা যাচ্ছে", "দেখো", "দেখাও", "ট্যাপ", "ক্লিক", "চাপো",
                 "what's on", "whats on", "what do you see", "what is on", "look at", "analyze", "analyse",
-                "dekho", "देखो", "click", "tap", "press", "dabao", "टैप", "क्लिक", "reel", "reels", "button"
+                "click", "tap", "press", "reel", "reels", "button"
             )
             return hints.any { low.contains(it) }
         }
@@ -450,9 +455,9 @@ class JarvisLiveAudioEngine(
                 "New call just connected; open warmly in 1 brief, unscripted sentence."
             }
             val langCue = when (languageHint.lowercase(java.util.Locale.US)) {
-                "hi-in", "hi" -> "Respond in natural everyday Hindi/Hinglish."
-                "en-in", "en" -> "Respond in natural everyday English."
-                else -> "Match the user's known language/style from memory, or keep it warm and natural."
+                "bn-bd", "bn", "auto" -> "Respond warmly in natural everyday Bangladeshi Bengali (বাংলাদেশের কথ্য বাংলা). Never use Hindi."
+                "en-us", "en-in", "en" -> "Respond in natural everyday English. Never use Hindi."
+                else -> "Respond naturally in Bangladeshi Bengali or English matching the user. Never use Hindi."
             }
             val nudge = "[$sessionCue $langCue Avoid stock phrases or scripted greetings.]"
             return buildJsonObject {
@@ -538,6 +543,10 @@ class JarvisLiveAudioEngine(
     @Volatile private var activeGeminiVoice: String = AgentPrefs.DEFAULT_GEMINI_VOICE
     @Volatile private var activeModel: String = LIVE_MODEL_CHAIN.first()
     @Volatile private var lastResumptionHandle: String? = null
+    @Volatile private var customSystemPromptOverride: String? = null
+    @Volatile private var initialPromptToSpeak: String? = null
+    @Volatile private var cellularCallProxyMode: Boolean = false
+    @Volatile private var callTranscriptCallback: ((speaker: String, text: String) -> Unit)? = null
     @Volatile private var setupLatch: CountDownLatch? = null
     @Volatile private var lastErrorMessage: String = ""
 
@@ -839,19 +848,22 @@ class JarvisLiveAudioEngine(
 
     private fun restartVisionStreamer() {
         visionStreamer?.release()
+        val net = ai.skydive.agent.core.NetworkProfileManager.resolve(appContext)
         val streamer = ScreenVisionStreamer(
             canCapture = { !muted.get() && running.get() && !userClosed.get() &&
                 visionAllowed(SkydiveAccessibilityService.foregroundPackage()) },
             mediaProjection = mediaProjectionRef,
-            screenWidth = 1080,
-            screenHeight = 1920,
-            jpegQuality = 82,
+            screenWidth = net.visionWidth,
+            screenHeight = net.visionHeight,
+            jpegQuality = net.visionJpegQuality,
             onFrameCaptured = { jpeg -> pushVideoFrame(jpeg) }
         )
         visionStreamer = streamer
-        if (streamer.hasVisionSource()) {
-            streamer.startStreaming()
-            McpState.appendLog("Live screen vision streaming active (1080p JPEG)")
+        if (streamer.hasVisionSource() && !net.visionOnDemandOnly) {
+            streamer.startStreaming(intervalMs = net.visionIntervalMs)
+            McpState.appendLog("Live screen vision streaming active (${net.visionWidth}p JPEG · ${net.label})")
+        } else if (net.visionOnDemandOnly) {
+            McpState.appendLog("Low-Data mode active: screen vision on-demand only (480p)")
         }
     }
 
@@ -891,19 +903,26 @@ class JarvisLiveAudioEngine(
         liveVisionJob = sc.launch(Dispatchers.IO) {
             while (isActive && sessionSeq.get() == mySeq && !userClosed.get() && running.get()) {
                 val start = android.os.SystemClock.elapsedRealtime()
+                val net = ai.skydive.agent.core.NetworkProfileManager.resolve(appContext)
                 val svc = SkydiveAccessibilityService.instance
                 val pkg = if (svc != null && !McpState.appInForeground.value && !muted.get())
                     SkydiveAccessibilityService.foregroundPackage() else ""
                 if (svc != null && visionAllowed(pkg)) {
                     runCatching {
-                        // Never block event-driven text or the audio writer on Android's capture cooldown.
-                        // Always re-check the digest hash so missed/coalesced UI events self-heal within ~220ms.
-                        val snap = LiveScreenMemoryEngine.getFreshSnapshot(appContext, maxAgeMs = 120L)
+                        // In Low-Data mode, send compact text tree digests only (no background JPEG flood).
+                        val maxAge = if (net.isLowData) 900L else 220L
+                        val snap = LiveScreenMemoryEngine.getFreshSnapshot(appContext, maxAgeMs = maxAge)
                         if (snap != null && snap.packageName == pkg) {
-                            pushLiveScreenSnapshotIfChanged(mySeq, snap, LiveScreenMemoryEngine.computeDigestHash(snap))
+                            val lightweightSnap = if (net.visionOnDemandOnly) snap.copy(jpegBytes = null) else snap
+                            pushLiveScreenSnapshotIfChanged(mySeq, lightweightSnap, LiveScreenMemoryEngine.computeDigestHash(lightweightSnap))
                         }
-                        if (mediaProjectionRef == null && visionStreamer?.isRunning() != true) {
-                            val file = svc.captureScreenJpeg(reuseIfFreshMs = 180L, waitForSlot = McpState.reelsAutoScrollRunning.value)?.first
+                        if (!net.visionOnDemandOnly && mediaProjectionRef == null && visionStreamer?.isRunning() != true) {
+                            val file = svc.captureScreenJpeg(
+                                maxWidth = net.visionWidth,
+                                quality = net.visionJpegQuality,
+                                reuseIfFreshMs = net.visionIntervalMs,
+                                waitForSlot = McpState.reelsAutoScrollRunning.value
+                            )?.first
                             if (file != null && sessionSeq.get() == mySeq && isActive && visionAllowed(pkg)) {
                                 pushVideoFrame(file.readBytes(), pkg)
                             }
@@ -913,7 +932,12 @@ class JarvisLiveAudioEngine(
                     lastPushedFrameHash = ""
                     lastPushedDigestHash = ""
                 }
-                delay(((if (svc != null && pkg.isNotBlank()) 220L else 500L) - (android.os.SystemClock.elapsedRealtime() - start)).coerceAtLeast(60L))
+                val targetDelay = when {
+                    svc == null || pkg.isBlank() -> 650L
+                    net.isLowData -> 1_100L
+                    else -> 320L
+                }
+                delay((targetDelay - (android.os.SystemClock.elapsedRealtime() - start)).coerceAtLeast(100L))
             }
         }
     }
@@ -976,6 +1000,10 @@ class JarvisLiveAudioEngine(
         cartesiaApiKey: String = AgentPrefs.getCartesiaApiKey(appContext),
         cartesiaVoiceId: String = AgentPrefs.getCartesiaVoiceId(appContext),
         legacyRecognizerToKill: SpeechRecognizer? = null,
+        customSystemPrompt: String? = null,
+        initialPrompt: String? = null,
+        cellularCallProxy: Boolean = false,
+        onCallTranscript: ((speaker: String, text: String) -> Unit)? = null,
         onFallback: (reason: String) -> Unit = {}
     ) {
         // Destroy any legacy SpeechRecognizer cleanly so Android never plays repetitive chimes
@@ -1025,6 +1053,10 @@ class JarvisLiveAudioEngine(
         activeGeminiVoice = geminiVoiceName.trim().ifBlank { AgentPrefs.DEFAULT_GEMINI_VOICE }
         activeCartesiaKey = cartesiaApiKey.trim()
         activeCartesiaVoiceId = cartesiaVoiceId.trim()
+        customSystemPromptOverride = customSystemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+        initialPromptToSpeak = initialPrompt?.trim()?.takeIf { it.isNotEmpty() }
+        cellularCallProxyMode = cellularCallProxy
+        callTranscriptCallback = onCallTranscript
         onFallbackRequired = onFallback
 
         synchronized(transcriptLock) {
@@ -1065,11 +1097,11 @@ class JarvisLiveAudioEngine(
     private suspend fun connectWithModelFallback(mySeq: Long, isReconnect: Boolean): Boolean {
         val userName = vault.cachedUserName ?: AgentPrefs.getUserName(appContext)
         val taskModeNote = if (activeVoiceMode == LiveVoiceMode.GEMINI_TEXT_WITH_CARTESIA) {
-            "\nREAL-TIME PRECISION: Answer in the very first syllable with zero filler, zero apology, and instant mid-sentence language switching (Hindi, Hinglish, Urdu, Bengali, Nepali, English) whenever requested — even inside the same book page. Act decisively on the exact visible target immediately." +
-            "\nCONTINUOUS FULL-TASK MODE: When the user asks to explain an entire book, full chapter, or anything from start to finish without stopping ('poori book', 'shuru se end tak', 'bina ruke', 'don't stop'), ignore the 1-3 sentence casual limit. Deliver section by section thoroughly without stopping to ask 'should I continue?'. When you finish a turn without reaching the true end, the phone will automatically send [AUTO_CONTINUE] so you continue seamlessly from the very next sentence. Emit [TASK_COMPLETE] ONLY once at the very end when the entire requested task/book is completely done."
+            "\nREAL-TIME PRECISION: Answer cleanly in natural Bangladeshi Bengali (bn-BD) or English with zero filler, zero apology, and zero Hindi/Indian hallucinations. Act decisively on the exact visible target immediately." +
+            "\nCONTINUOUS FULL-TASK MODE: When the user asks to explain an entire book, full chapter, or anything from start to finish without stopping ('পুরো বই', 'শুরু থেকে শেষ', 'না থেমে', 'don't stop'), ignore the 1-3 sentence casual limit. Deliver section by section thoroughly without stopping to ask 'should I continue?'. When you finish a turn without reaching the true end, the phone will automatically send [AUTO_CONTINUE] so you continue seamlessly from the very next sentence. Emit [TASK_COMPLETE] ONLY once at the very end when the entire requested task/book is completely done."
         } else {
-            "\nREAL-TIME PRECISION: Answer in the very first syllable with zero filler, zero apology, and instant mid-sentence language switching (Hindi, Hinglish, Urdu, Bengali, Nepali, English) whenever requested — even inside the same book page. Act decisively on the exact visible target immediately." +
-            "\nCONTINUOUS FULL-TASK MODE: When the user asks to explain an entire book, full chapter, or anything from start to finish without stopping ('poori book', 'shuru se end tak', 'bina ruke', 'don't stop'), ignore the 1-3 sentence casual limit. Deliver section by section thoroughly without stopping to ask 'should I continue?'. When the phone sends [AUTO_CONTINUE], resume seamlessly from the very next sentence with zero recap or apology. NEVER speak bracket tokens like [TASK_COMPLETE] aloud. Only when the ENTIRE book/task is truly finished from start to end, close with one clear sentence stating that completes the full explanation from start to finish."
+            "\nREAL-TIME PRECISION: Answer cleanly in natural Bangladeshi Bengali (bn-BD) or English with zero filler, zero apology, and zero Hindi/Indian hallucinations. Act decisively on the exact visible target immediately." +
+            "\nCONTINUOUS FULL-TASK MODE: When the user asks to explain an entire book, full chapter, or anything from start to finish without stopping ('পুরো বই', 'শুরু থেকে শেষ', 'না থেমে', 'don't stop'), ignore the 1-3 sentence casual limit. Deliver section by section thoroughly without stopping to ask 'should I continue?'. When the phone sends [AUTO_CONTINUE], resume seamlessly from the very next sentence with zero recap or apology. NEVER speak bracket tokens like [TASK_COMPLETE] aloud. Only when the ENTIRE book/task is truly finished from start to end, close with one clear sentence stating that completes the full explanation from start to finish."
         }
         val recentContextBlock = runCatching {
             val turns = memoryDb.getRecentHistory(limit = 6)
@@ -1081,22 +1113,23 @@ class JarvisLiveAudioEngine(
                 "\nRECENT CONVERSATION CONTEXT (seamlessly continue — do NOT re-introduce yourself if continuing):\n$lines"
             }
         }.getOrDefault("")
-        val leanBootPrompt = ai.skydive.agent.core.CompanionPersonaEngine.buildLiveCompanionPrompt(
+        val effectivePrompt = customSystemPromptOverride ?: (ai.skydive.agent.core.CompanionPersonaEngine.buildLiveCompanionPrompt(
             context = appContext,
             userName = userName,
             bond = AgentPrefs.getRelationshipBond(appContext),
             vaultDigest = vault.buildCompactMemoryDigestFromRam(),
             // A reconnect must never replay a previous app's screen from session memory.
             liveScreenContext = ""
-        ) + recentContextBlock + taskModeNote + "\nYou can operate visible controls through phone tools. Use those tools for explicit commands. Do not give a generic AI disclaimer. Never claim to click or open a target based on intent alone. Wait for device evidence. For questions about the visible screen, use the current turn image and labels. If evidence is missing call look_at_screen before answering. Never infer absence from a partial tree or claim a tap opened something without observing the result. For back, back ho, chat se bahar niklo or leaving reels, call global_action back once. Never leave a group. For WhatsApp or Messenger message review, suggestions, replies and important contact shortcuts use review_phone_request once. Never reconstruct a reply from screen text. Use delegate_to_antigem_mcp for requested video creation when connected. A queued job is not a finished result." +
-            "\nThe desktop bridge is optional. Use open_app, open_url, play_on_youtube and native phone tools directly, regardless of desktop status. Never infer that the phone has no connection, the server is offline or the user must tap Resume from the desktop's absence. Respect an explicit user pause and stop. Report only observed results. Never search the web with a private desktop task. Use search_realtime_web only for a separate public query." +
+        ) + recentContextBlock + taskModeNote + "\nYou can operate visible controls through phone tools. Use those tools for explicit commands. Do not give a generic AI disclaimer. Never claim to click or open a target based on intent alone. Wait for device evidence. For questions about the visible screen, use the current turn image and labels. If evidence is missing call look_at_screen before answering. Never infer absence from a partial tree or claim a tap opened something without observing the result. For back, ব্যাকে যাও, or leaving reels, call global_action back once. Never leave a group. For WhatsApp or Messenger message review, suggestions, replies and important contact shortcuts use review_phone_request once. Never reconstruct a reply from screen text. For WhatsApp, imo, Messenger, or Telegram voice/video calls and live AI call talk, use place_voip_call." +
+            "\nUse open_app, open_url, play_on_youtube, place_voip_call and native phone tools directly. Respect an explicit user pause and stop. Report only observed results. Use search_realtime_web only for public queries." +
             "\nWhenever the user corrects a wrong tap or says not to repeat a mistake, IMMEDIATELY call learn_mistake_rule(app_package, user_goal, wrong_target, correct_target, rule_summary)." +
-            "\nNever say that a tap, dial or message happened unless the phone confirms it. A Jarvis approval is not a WhatsApp or Android prompt. While working on a task you may talk casually and naturally with brief progress updates; only go quiet when the user asks you to be quiet (e.g. 'चुप हो जाओ' / 'silent हो जाओ') or stops speaking. Never narrate guesses; give the accurate result in the speaker's language once confirmed." +
+            "\nNever say that a tap, dial or message happened unless the phone confirms it. A Jarvis approval is not a WhatsApp or Android prompt. While working on a task you may talk casually and naturally with brief progress updates; only go quiet when the user asks you to be quiet (e.g. 'চুপ করো' / 'থামো' / 'be quiet') or stops speaking. Never narrate guesses; give the accurate result in the speaker's language once confirmed." +
             "\nFor visual explanations call show_visual_explanation with the exact spoken question and explain the concept aloud. Only use show_visual_lesson for explicit cards or practice decks. Never substitute cards for a requested visual." +
             ai.skydive.agent.automation.MistakeRuleEngine.formatActiveRulesForPrompt(
                 ai.skydive.agent.accessibility.SkydiveAccessibilityService.foregroundPackage()
-            ).let { if (it.isNotEmpty()) "\n$it" else "" }
-        val toolsPayload = prebuiltToolsPayload
+            ).let { if (it.isNotEmpty()) "\n$it" else "" })
+        // In cellular call proxy mode, strip ALL phone-control tools so callers can never trigger device actions!
+        val toolsPayload = if (cellularCallProxyMode) buildJsonArray {} else prebuiltToolsPayload
         val uri = URI("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
         val discovered = try {
             ai.skydive.agent.brain.GeminiModelDiscovery.liveModels(activeApiKey)
@@ -1113,6 +1146,7 @@ class JarvisLiveAudioEngine(
         val candidateModels = if (isReconnect && activeModel in discovered)
             listOf(activeModel) + discovered.filterNot { it == activeModel } else discovered
 
+        val netProfile = ai.skydive.agent.core.NetworkProfileManager.resolve(appContext)
         for (model in candidateModels) {
             if (userClosed.get() || sessionSeq.get() != mySeq) return false
             val latch = CountDownLatch(1)
@@ -1123,8 +1157,8 @@ class JarvisLiveAudioEngine(
             val socket = LightweightTlsWebSocket(
                 uri = uri,
                 extraHeaders = mapOf("x-goog-api-key" to activeApiKey),
-                connectTimeoutMs = 4_500,
-                readTimeoutMs = HEARTBEAT_TIMEOUT_MS, // Pongs and application frames both satisfy the socket read deadline.
+                connectTimeoutMs = netProfile.connectTimeoutMs,
+                readTimeoutMs = netProfile.heartbeatTimeoutMs, // Pongs and application frames both satisfy the socket read deadline.
                 onTextFrame = { frame -> handleServerMessage(mySeq, frame) },
                 onBinaryFrame = { bytes ->
                     // Some proxies deliver JSON frames as binary UTF-8
@@ -1153,13 +1187,19 @@ class JarvisLiveAudioEngine(
                 continue
             }
 
+            val configuredLang = AgentPrefs.getVoiceLanguage(appContext)
+            val setupLangCodes = when (configuredLang) {
+                ai.skydive.agent.core.VoiceLanguagePref.EN_US -> listOf("en-US", "bn-BD")
+                else -> listOf("bn-BD", "en-US")
+            }
             val setupJson = buildLiveSetupJson(
                 model = model,
-                systemPrompt = leanBootPrompt,
+                systemPrompt = effectivePrompt,
                 voiceName = activeGeminiVoice,
                 voiceMode = activeVoiceMode,
                 toolsPayload = toolsPayload,
-                resumptionHandle = if (isReconnect) lastResumptionHandle else null
+                resumptionHandle = if (isReconnect) lastResumptionHandle else null,
+                languageCodes = setupLangCodes
             )
             if (!socket.sendText(setupJson)) {
                 socket.abortNow()
@@ -1167,7 +1207,7 @@ class JarvisLiveAudioEngine(
                 continue
             }
 
-            val acked = latch.await(SETUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            val acked = latch.await(netProfile.setupTimeoutMs, TimeUnit.MILLISECONDS)
             if (userClosed.get() || sessionSeq.get() != mySeq) {
                 socket.abortNow()
                 return false
@@ -1180,10 +1220,11 @@ class JarvisLiveAudioEngine(
                 activeModel = model
                 reconnectAttempts.set(0)
                 val displayModel = friendlyModelDisplay(model)
+                val netSuffix = if (netProfile.isLowData) " · Low-Data" else ""
                 val label = if (activeVoiceMode == LiveVoiceMode.GEMINI_TEXT_WITH_CARTESIA) {
-                    "$displayModel · Sonic 3.6"
+                    "$displayModel · Sonic 3.6$netSuffix"
                 } else {
-                    "$displayModel · $activeGeminiVoice"
+                    "$displayModel · $activeGeminiVoice$netSuffix"
                 }
                 _activeModelLabel.value = label
                 McpState.setLiveModeLabel(label)
@@ -1282,10 +1323,29 @@ class JarvisLiveAudioEngine(
                                 JarvisSessionManager.transitionTo(JarvisSessionState.LISTENING)
                             }
                         }
+                    },
+                    cellularCallProxy = cellularCallProxyMode,
+                    lowNetworkMode = netProfile.isLowData,
+                    onNonOwnerVoiceIgnored = { score ->
+                        McpState.appendLog("Voice Lock ignored non-owner audio (match ${(score * 100).toInt()}%)")
                     }
                 )
-                // Start 24/7 event-driven + ~1 FPS Full-HD 1080p vision daemon (skips DeepDive's own UI & private apps)
-                start24x7LiveVisionDaemon(mySeq, scForWs)
+                // Start 24/7 vision daemon only during normal companion sessions, never during incoming caller proxy
+                if (!cellularCallProxyMode) {
+                    start24x7LiveVisionDaemon(mySeq, scForWs)
+                }
+
+                // Trigger initial caller greeting immediately on first connect when requested (e.g., incoming call proxy)
+                val greetingTrigger = if (!isReconnect) initialPromptToSpeak else null
+                if (!greetingTrigger.isNullOrBlank()) {
+                    initialPromptToSpeak = null
+                    scForWs.launch {
+                        delay(200L)
+                        if (sessionSeq.get() == mySeq && !userClosed.get() && socket.isOpen()) {
+                            sendLiveClientTurn(mySeq, socket, greetingTrigger)
+                        }
+                    }
+                }
 
                 if (isReconnect && pendingLiveResumeOnReconnect && liveContinuousTask.isActive() &&
                     liveTaskSeq == mySeq && !muted.get() && !ai.skydive.agent.core.JarvisPolicy.sleeping
@@ -1407,7 +1467,7 @@ class JarvisLiveAudioEngine(
                     McpState.setCaption(liveText.takeLast(140))
                     // Push warm 0ms cached/live screen digest on EVERY spoken user turn (no keyword gate), throttled to ~150ms.
                     val now = System.currentTimeMillis()
-                    if (!muted.get() && !McpState.appInForeground.value && !ai.skydive.agent.core.JarvisPolicy.sleeping &&
+                    if (!cellularCallProxyMode && !muted.get() && !McpState.appInForeground.value && !ai.skydive.agent.core.JarvisPolicy.sleeping &&
                         (lastVisionTurn != utteranceId.get() || now - lastVisionScanAtMs > 150L)
                     ) {
                         val firstScan = lastVisionTurn != utteranceId.get()
@@ -1438,7 +1498,7 @@ class JarvisLiveAudioEngine(
                     }
                     // Only trigger instant stop/skip controls mid-utterance; never hijack
                     // "open Instagram ... and click the reel button" before the user finishes speaking!
-                    val liveMatch = InstantIntentRouter.parseAction(liveText)
+                    val liveMatch = if (cellularCallProxyMode) null else InstantIntentRouter.parseAction(liveText)
                     if (liveMatch != null &&
                         liveMatch.kind in setOf("auto_scroll_stop", "reels_autoscroll_stop", "skip_ad") &&
                         !InstantIntentRouter.wasRecentlyLaunched(liveMatch.kind, liveMatch.target)
@@ -1512,7 +1572,7 @@ class JarvisLiveAudioEngine(
                         }
                     }
                 }
-                if (!screenHandled.get()) {
+                if (!cellularCallProxyMode && !screenHandled.get()) {
                     if (completedInput.isNotEmpty() && !routeScreen(completedInput, mySeq, allowApproval = inputFinished.get() || sc["modelTurn"] != null) && handlePresentation(completedInput)) return
                 }
             }
@@ -1984,6 +2044,15 @@ class JarvisLiveAudioEngine(
             modelText = modelTranscriptBuf.toString().trim()
             userTranscriptBuf.clear()
             modelTranscriptBuf.clear()
+        }
+        if (cellularCallProxyMode) {
+            if (userText.isNotEmpty()) {
+                runCatching { callTranscriptCallback?.invoke("Caller", userText) }
+            }
+            if (modelText.isNotEmpty()) {
+                runCatching { callTranscriptCallback?.invoke("Jarvis", modelText) }
+            }
+            return
         }
         if (allowActions && routeScreen(userText, sessionSeq.get(), allowApproval = wasFinal || userText.isNotBlank())) {
             completedLocalTurn.set(utteranceId.get())

@@ -1,4 +1,12 @@
-# Skydive Android Agent — Changelog
+# DeepX Jarvis BD Edition Changelog
+
+## v4.9.0 (build 77) - BD Edition by Imran
+
+- **Original Developer Credit**: Full credit to **Dipesh Yadav (`Dipeshkrydv/deepx-jarvis`)** for the core DeepX Jarvis Android assistant.
+- **Optimized for Bangladeshi Users (`bn-BD`)**: Bangladeshi Bengali default voice and STT/TTS routing, removal of Hindi/Indian voice presets, Owner Voiceprint Lock with 3-stage Anti-Noise Gate, Low-Network Adaptive Mode, and Bangladeshi MFS/banking privacy protection (`bKash`, `Nagad`, `Rocket`, `Upay`, `CellFin`, `Astha`, `Citytouch`, `NexusPay`).
+- **Facebook Post Studio (`FacebookAutomationPilot.kt`)**: Read Facebook and Facebook Lite posts cleanly (auto-expands "See more" / "আরও দেখুন"), react with all 7 reactions (`Like`, `Love`, `Care`, `Haha`, `Wow`, `Sad`, `Angry`), write drafts or publish posts in Bangla/English, comment, and step to next post via UI or Bangla/Banglish voice commands.
+- **Smooth Automation Studio (`AutomationStudioSheet.kt`)**: Reorganized into 4 fast tabs (`Facebook`, `Reels & Scroll`, `Messages & Calls`, `Controls`) with live Accessibility/Overlay/Act-mode strip, non-blocking progress banner, live Notification loader + inline reply, and 1-tap Stop All / Enable Core controls.
+- **Streamlined Home & Settings**: Clean `Assistant | Chat` home switcher (Muse tab, Skills & Knowledge, AI Call Assistant, and Custom Connect MCP removed), Imran's Telegram (`@imi114`) & YouTube (`@imranthestylishking`) channels, and in-app Original Developer Credit.
 
 ## v3.0.0 — Jarvis Edition: Streaming Hybrid Brain, 3-Pass Visual Ink, Cross-Script EN/HI Grounding & Play-Store-Safe 64-Bit Build
 

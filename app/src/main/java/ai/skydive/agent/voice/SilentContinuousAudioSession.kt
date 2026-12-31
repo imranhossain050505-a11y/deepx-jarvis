@@ -111,9 +111,9 @@ class SilentContinuousAudioSession(
             if (cleanKey.isEmpty() || wavBytes.size <= 44) return null
             val b64Audio = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
             val langHint = when (langPref) {
-                VoiceLanguagePref.HI_IN -> "Hindi, Hinglish, or whatever language the user speaks"
-                VoiceLanguagePref.EN_IN -> "English or whatever language the user speaks"
-                VoiceLanguagePref.AUTO -> "the exact language spoken by the user (Nepali, Hindi, Hinglish, English, or any world language)"
+                VoiceLanguagePref.BN_BD -> "natural Bangladeshi Bengali (bn-BD), Banglish, or English (never Hindi)"
+                VoiceLanguagePref.EN_US -> "English or Bangladeshi Bengali (never Hindi)"
+                VoiceLanguagePref.AUTO -> "Bangladeshi Bengali (bn-BD), Banglish, or English (never Hindi)"
             }
 
             val instruction =

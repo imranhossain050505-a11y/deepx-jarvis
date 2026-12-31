@@ -356,9 +356,6 @@ class MainActivity : ComponentActivity() {
                                 SkydiveStep.HOME.name
                             !AgentPrefs.isVoiceSetupDoneOnce(applicationContext) ->
                                 SkydiveStep.VOICE_SETUP.name
-                            !AgentPrefs.isMcpPairedOnce(applicationContext) &&
-                                !AgentPrefs.isAntigemSkippedOnce(applicationContext) ->
-                                SkydiveStep.CONNECT.name
                             !AgentPrefs.arePermissionsCompletedOnce(applicationContext) ->
                                 SkydiveStep.PERMISSIONS.name
                             else ->
@@ -413,6 +410,46 @@ class MainActivity : ComponentActivity() {
                             ).show()
                             PermissionChecker.openAppInfoSettings(this@MainActivity)
                         }
+                    }
+                }
+
+                val callAssistantPermLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+                ) { results ->
+                    refreshDeviceAndPermsAsync()
+                    val allCoreGranted = PermissionChecker.checkAll(applicationContext).callAssistantReady
+                    if (allCoreGranted) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Call Assistant permissions granted.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } else if (results.values.any { !it }) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Allow Phone & Microphone permissions in App info if prompt did not appear.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+
+                fun requestCallAssistantPermissions() {
+                    val perms = buildList {
+                        add(Manifest.permission.READ_PHONE_STATE)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            add(Manifest.permission.ANSWER_PHONE_CALLS)
+                        }
+                        add(Manifest.permission.READ_CALL_LOG)
+                        add(Manifest.permission.READ_CONTACTS)
+                        add(Manifest.permission.RECORD_AUDIO)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }.filter { !PermissionChecker.hasPermission(applicationContext, it) }
+                    if (perms.isEmpty()) {
+                        PermissionChecker.openAppInfoSettings(this@MainActivity)
+                    } else {
+                        callAssistantPermLauncher.launch(perms.toTypedArray())
                     }
                 }
 
@@ -909,7 +946,7 @@ class MainActivity : ComponentActivity() {
                             currentStepName = if (openedPermsFromHome) {
                                 SkydiveStep.HOME.name
                             } else {
-                                SkydiveStep.CONNECT.name
+                                SkydiveStep.VOICE_SETUP.name
                             }
                         },
                         onRequestAccessibility = ::openScreenControlSafely,
@@ -959,8 +996,6 @@ class MainActivity : ComponentActivity() {
                             }
                             currentStepName = when {
                                 AgentPrefs.isSetupComplete(applicationContext) -> SkydiveStep.HOME.name
-                                !AgentPrefs.isMcpPairedOnce(applicationContext) &&
-                                    !AgentPrefs.isAntigemSkippedOnce(applicationContext) -> SkydiveStep.CONNECT.name
                                 !AgentPrefs.arePermissionsCompletedOnce(applicationContext) -> SkydiveStep.PERMISSIONS.name
                                 else -> {
                                     AgentPrefs.setSetupComplete(applicationContext, true)
@@ -973,8 +1008,6 @@ class MainActivity : ComponentActivity() {
                             AgentPrefs.setVoiceSetupDoneOnce(applicationContext, true)
                             currentStepName = when {
                                 AgentPrefs.isSetupComplete(applicationContext) -> SkydiveStep.HOME.name
-                                !AgentPrefs.isMcpPairedOnce(applicationContext) &&
-                                    !AgentPrefs.isAntigemSkippedOnce(applicationContext) -> SkydiveStep.CONNECT.name
                                 !AgentPrefs.arePermissionsCompletedOnce(applicationContext) -> SkydiveStep.PERMISSIONS.name
                                 else -> {
                                     AgentPrefs.setSetupComplete(applicationContext, true)
@@ -1128,6 +1161,7 @@ class MainActivity : ComponentActivity() {
                                 launchRuntimePerm(Manifest.permission.POST_NOTIFICATIONS)
                             } else PermissionChecker.openAppInfoSettings(this@MainActivity)
                         },
+                        onRequestPermissionCallAssistant = ::requestCallAssistantPermissions,
                         onRequestPermissionUnlockScreen = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                 !PermissionChecker.isAccessibilityEnabled(applicationContext)

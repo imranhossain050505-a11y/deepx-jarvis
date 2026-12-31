@@ -13,9 +13,15 @@ android {
         applicationId = "ai.skydive.agent"
         minSdk = 26
         targetSdk = 36
-        versionCode = 71
-        versionName = "4.7.0"
+        versionCode = 77
+        versionName = "4.9.0"
         base.archivesName.set("deepx")
+
+        val updateRepo = (project.findProperty("UPDATE_REPO") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv("UPDATE_REPO")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv("GITHUB_REPOSITORY")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: ""
+        buildConfigField("String", "UPDATE_REPO", "\"${updateRepo.replace("\"", "")}\"")
 
         // Universal 64-bit + 32-bit Android support (arm64-v8a, armeabi-v7a, x86_64, x86)
         ndk {
@@ -68,9 +74,10 @@ android {
     }
 
     buildTypes {
+        val skipR8 = (project.findProperty("skipR8") as? String)?.equals("true", ignoreCase = true) == true
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = !skipR8
+            isShrinkResources = !skipR8
             signingConfig = if (!System.getenv("SKYDIVE_KEYSTORE_PATH").isNullOrBlank()) {
                 signingConfigs.getByName("release")
             } else {

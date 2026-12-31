@@ -58,15 +58,19 @@ class JarvisLoudAudioEngine(
         const val PLAYBACK_REVERB_TAIL_MS = 260L
         internal const val LOUDSPEAKER_TAIL_GUARD_MS = 260L
         private const val PREBUFFER_BYTES = 1_920
+        private const val LOW_NET_PREBUFFER_BYTES = 3_840
         private const val PREBUFFER_MAX_WAIT_MS = 35L
+        private const val LOW_NET_PREBUFFER_MAX_WAIT_MS = 85L
         private const val FADE_IN_SAMPLES = 72
         private const val FADE_OUT_SAMPLES = 48 // ~2ms @ 24kHz click-free fade-out
         private const val IDLE_KEEPALIVE_INTERVAL_MS = 20_000L
         private const val STARTUP_DISCARD_FRAMES = 2
-        internal const val SPEECH_ONSET_FRAMES = 2
-        internal const val HANGOVER_FRAMES = 14 // 14 * 20ms = 280ms ultra-snappy end-of-turn
-        private const val UPLINK_BATCH_FRAMES = 1 // 20ms real-time uplink frames (zero batching lag)
-        private const val PRE_ROLL_FRAMES = 10 // 10 * 20ms = 200ms pre-roll ring buffer
+        internal const val SPEECH_ONSET_FRAMES = 3 // 60ms onset avoids cough/click false triggers
+        internal const val HANGOVER_FRAMES = 22 // 22 * 20ms = 440ms Bangla-friendly end-of-turn
+        private const val UPLINK_BATCH_FRAMES = 2 // 40ms frames cut WS overhead cleanly
+        private const val LOW_NET_UPLINK_BATCH_FRAMES = 5 // 100ms frames on low-network (5x less WS framing)
+        private const val PRE_ROLL_FRAMES = 14 // 14 * 20ms = 280ms pre-roll ring buffer
+        private const val VOICE_LOCK_VERIFY_FRAMES = 9 // 180ms verification window before streaming to cloud
 
         private val WAKE_SENTINEL = ByteArray(0)
         private val DRAIN_SENTINEL = ByteArray(0)
@@ -117,7 +121,7 @@ class JarvisLoudAudioEngine(
             }
         }
 
-        internal fun speechThreshold(floor: Double) = maxOf(220.0, floor * 2.2).coerceAtMost(1300.0)
+        internal fun speechThreshold(floor: Double) = OwnerVoiceLockEngine.speechThreshold(floor, strictNoiseGuard = false)
 
         // Only a successful PCM write may advance the deadline. A stalled DAC counter
         // must never push it into the future again when the microphone polls.
@@ -207,6 +211,8 @@ class JarvisLoudAudioEngine(
     @Volatile private var currentSpeakerRms: Double = 0.0
     @Volatile private var activeSpeakerRmsCb: ((Float) -> Unit)? = null
     @Volatile private var onPlaybackDrainedCb: (() -> Unit)? = null
+    @Volatile private var cellularCallProxyMode: Boolean = false
+    @Volatile private var lowNetworkProfile: Boolean = false
 
     fun setMuted(isMuted: Boolean) {
         muted = isMuted
@@ -219,29 +225,51 @@ class JarvisLoudAudioEngine(
         onMicRms: (Float) -> Unit = {},
         onSpeakerRms: (Float) -> Unit = {},
         onAudioStreamEnd: () -> Unit = {},
-        onPlaybackDrained: () -> Unit = {}
+        onPlaybackDrained: () -> Unit = {},
+        cellularCallProxy: Boolean = false,
+        lowNetworkMode: Boolean = false,
+        onNonOwnerVoiceIgnored: ((Float) -> Unit)? = null
     ) {
         stopAll()
 
+        cellularCallProxyMode = cellularCallProxy
+        lowNetworkProfile = lowNetworkMode
         onPlaybackDrainedCb = onPlaybackDrained
         activeSpeakerRmsCb = onSpeakerRms
         serverTurnCompletePendingDrain.set(false)
 
-        // True Android hardware AEC (MODE_IN_COMMUNICATION) routed explicitly to Loudspeaker unless headset attached
-        externalHeadsetActive = detectExternalHeadset()
-        runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
-        requestCommunicationAudioFocus()
-        configureLoudspeakerOrHeadsetRouting()
-        ensureAudibleVoiceVolume()
+        if (cellularCallProxy) {
+            // Preserve the active cellular MODE_IN_CALL; route loudspeaker on so caller & Jarvis hear each other
+            externalHeadsetActive = false
+            configureLoudspeakerOrHeadsetRouting()
+            @Suppress("DEPRECATION")
+            runCatching { audioManager.isSpeakerphoneOn = true }
+            ensureAudibleVoiceVolume()
+            runCatching {
+                val maxMusic = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val curMusic = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (maxMusic > 0 && curMusic < maxMusic * 0.75f) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (maxMusic * 0.9f).toInt().coerceAtLeast(1), 0)
+                }
+            }
+        } else {
+            // True Android hardware AEC (MODE_IN_COMMUNICATION) routed explicitly to Loudspeaker unless headset attached
+            externalHeadsetActive = detectExternalHeadset()
+            runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+            requestCommunicationAudioFocus()
+            configureLoudspeakerOrHeadsetRouting()
+            ensureAudibleVoiceVolume()
+        }
 
         micScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        initCommunicationSpeakerTrack()
+        initCommunicationSpeakerTrack(useMediaStreamForCallProxy = cellularCallProxy)
         startSpeakerPlaybackThread()
         startProtectedMicCapture(
             onBase64MicFrame = onBase64MicFrame,
             onLocalBargeInDetected = onLocalBargeInDetected,
             onMicRms = onMicRms,
-            onAudioStreamEnd = onAudioStreamEnd
+            onAudioStreamEnd = onAudioStreamEnd,
+            onNonOwnerVoiceIgnored = onNonOwnerVoiceIgnored
         )
     }
 
@@ -308,7 +336,7 @@ class JarvisLoudAudioEngine(
         }
     }
 
-    private fun initCommunicationSpeakerTrack() {
+    private fun initCommunicationSpeakerTrack(useMediaStreamForCallProxy: Boolean = false) {
         synchronized(trackLock) {
             oddSpeakerByte = -1
             totalFramesWritten.set(0L)
@@ -322,10 +350,15 @@ class JarvisLoudAudioEngine(
             val bufferBytes = maxOf(minBuf * 4, 19_200)
             trackBufferFrames = (bufferBytes / 2L).coerceAtLeast(2400L)
 
+            val trackUsage = if (useMediaStreamForCallProxy) {
+                AudioAttributes.USAGE_MEDIA
+            } else {
+                AudioAttributes.USAGE_VOICE_COMMUNICATION
+            }
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setUsage(trackUsage)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -428,13 +461,15 @@ class JarvisLoudAudioEngine(
                     needFadeIn = true
                 }
 
-                // 80 ms jitter pre-buffer when starting from silence prevents mid-word underrun skips
+                // Adaptive jitter pre-buffer (80ms standard / 160ms low-network) prevents underrun skips
+                val targetPrebuffer = if (lowNetworkProfile) LOW_NET_PREBUFFER_BYTES else PREBUFFER_BYTES
+                val prebufferWaitMs = if (lowNetworkProfile) LOW_NET_PREBUFFER_MAX_WAIT_MS else PREBUFFER_MAX_WAIT_MS
                 batch.clear()
                 batch.add(first)
                 var batchBytes = first.size
-                if (!isTrackPlaying && batchBytes < PREBUFFER_BYTES) {
-                    val deadline = SystemClock.elapsedRealtime() + PREBUFFER_MAX_WAIT_MS
-                    while (batchBytes < PREBUFFER_BYTES && speakerRunning.get() && speakerFlushEpoch.get() == myEpoch) {
+                if (!isTrackPlaying && batchBytes < targetPrebuffer) {
+                    val deadline = SystemClock.elapsedRealtime() + prebufferWaitMs
+                    while (batchBytes < targetPrebuffer && speakerRunning.get() && speakerFlushEpoch.get() == myEpoch) {
                         val rem = deadline - SystemClock.elapsedRealtime()
                         if (rem <= 0L) break
                         val more = runCatching { speakerQueue.poll(rem, TimeUnit.MILLISECONDS) }.getOrNull() ?: break
@@ -595,7 +630,8 @@ class JarvisLoudAudioEngine(
         onBase64MicFrame: (String) -> Unit,
         onLocalBargeInDetected: () -> Unit,
         onMicRms: (Float) -> Unit,
-        onAudioStreamEnd: () -> Unit
+        onAudioStreamEnd: () -> Unit,
+        onNonOwnerVoiceIgnored: ((Float) -> Unit)? = null
     ) {
         val sampleRate = JarvisLiveAudioEngine.MIC_SAMPLE_RATE
         val frameBytes = JarvisLiveAudioEngine.MIC_CHUNK_BYTES
@@ -649,7 +685,8 @@ class JarvisLoudAudioEngine(
 
         micJob = micScope?.launch {
             val buf = ByteArray(frameBytes)
-            val batchBuf = ByteArray(frameBytes * UPLINK_BATCH_FRAMES)
+            val activeBatchFrames = if (lowNetworkProfile) LOW_NET_UPLINK_BATCH_FRAMES else UPLINK_BATCH_FRAMES
+            val batchBuf = ByteArray(frameBytes * activeBatchFrames)
             var batchFilled = 0
 
             val preRollSize = PRE_ROLL_FRAMES
@@ -657,9 +694,18 @@ class JarvisLoudAudioEngine(
             var preRollWrite = 0
             var preRollCount = 0
 
+            // Owner Voiceprint Lock state (automatically bypassed in Call Proxy mode so callers are heard!)
+            val voiceLockEnabled = !cellularCallProxyMode && ai.skydive.agent.core.AgentPrefs.isOwnerVoiceLockEnabled(appCtx)
+            val ownerProfile = if (voiceLockEnabled) ai.skydive.agent.core.AgentPrefs.getOwnerVoiceprint(appCtx) else null
+            val voiceLockStrict = ai.skydive.agent.core.AgentPrefs.isOwnerVoiceLockStrict(appCtx)
+            val strictNoiseGuard = !cellularCallProxyMode && ai.skydive.agent.core.AgentPrefs.isStrictNoiseGuardEnabled(appCtx)
+            val onsetFramesRequired = if (strictNoiseGuard) SPEECH_ONSET_FRAMES + 1 else SPEECH_ONSET_FRAMES
+            val pendingVerifyFrames = ArrayList<ByteArray>(VOICE_LOCK_VERIFY_FRAMES + 4)
+            var verifyingOwner = false
+
             var seenMute = muteGeneration.get()
             var startupFramesLeft = STARTUP_DISCARD_FRAMES
-            var noiseFloorRms = 90.0
+            var noiseFloorRms = 110.0
             var echoCouplingRatio = if (externalHeadsetActive) 0.04 else 0.18
             var consecutiveVoiceFrames = 0
             var gateOpenFramesLeft = 0
@@ -716,10 +762,17 @@ class JarvisLoudAudioEngine(
                 }
 
                 val speakerActive = isSpeakerPhysicallyPlaying() || LiveFeedbackAcoustics.audible()
-                val gateThreshold = speechThreshold(noiseFloorRms)
-                val isVocalZcr = zcr in 0.015f..0.44f
-                val isVoiceFrame = rmsRaw >= gateThreshold && isVocalZcr
-                if (gateOpenFramesLeft == 0 && !speakerActive && !isVoiceFrame && rmsRaw < 850.0) {
+                val metrics = if (!speakerActive) {
+                    OwnerVoiceLockEngine.analyzeFrame(buf, read, noiseFloorRms, strictNoiseGuard)
+                } else {
+                    null
+                }
+                val isVoiceFrame = if (metrics != null) {
+                    metrics.isCleanHumanSpeech
+                } else {
+                    rmsRaw >= speechThreshold(noiseFloorRms) && zcr in 0.015f..0.44f
+                }
+                if (gateOpenFramesLeft == 0 && !verifyingOwner && !speakerActive && !isVoiceFrame && rmsRaw < 950.0) {
                     noiseFloorRms = noiseFloorRms * 0.95 + rmsRaw * 0.05
                 }
 
@@ -776,20 +829,48 @@ class JarvisLoudAudioEngine(
                         onAudioStreamEnd()
                         lastUplinkAtMs = SystemClock.elapsedRealtime()
                     }
+                } else if (verifyingOwner && ownerProfile != null) {
+                    pendingVerifyFrames.add(buf.copyOf(minOf(read, frameBytes)))
+                    if (pendingVerifyFrames.size >= VOICE_LOCK_VERIFY_FRAMES) {
+                        val res = OwnerVoiceLockEngine.verifyAgainstProfile(ownerProfile, pendingVerifyFrames, voiceLockStrict)
+                        verifyingOwner = false
+                        if (res.matched) {
+                            val start = preRollStart(preRollWrite, preRollCount, preRollSize)
+                            for (i in 0 until preRollCount) {
+                                enqueueSpeechFrame(preRoll[(start + i) % preRollSize], frameBytes)
+                            }
+                            for (vf in pendingVerifyFrames) {
+                                enqueueSpeechFrame(vf, vf.size)
+                            }
+                            preRollCount = 0
+                            gateOpenFramesLeft = HANGOVER_FRAMES
+                        } else {
+                            // Non-owner voice or TV/radio chatter rejected locally before reaching cloud!
+                            preRollCount = 0
+                            onNonOwnerVoiceIgnored?.invoke(res.score)
+                        }
+                        pendingVerifyFrames.clear()
+                    }
                 } else if (isVoiceFrame) {
                     consecutiveVoiceFrames++
                     System.arraycopy(buf, 0, preRoll[preRollWrite], 0, minOf(read, frameBytes))
                     preRollWrite = (preRollWrite + 1) % preRollSize
                     if (preRollCount < preRollSize) preRollCount++
 
-                    if (consecutiveVoiceFrames >= SPEECH_ONSET_FRAMES) {
-                        val start = preRollStart(preRollWrite, preRollCount, preRollSize)
-                        for (i in 0 until preRollCount) {
-                            enqueueSpeechFrame(preRoll[(start + i) % preRollSize], frameBytes)
-                        }
-                        preRollCount = 0
+                    if (consecutiveVoiceFrames >= onsetFramesRequired) {
                         consecutiveVoiceFrames = 0
-                        gateOpenFramesLeft = HANGOVER_FRAMES
+                        if (ownerProfile != null) {
+                            verifyingOwner = true
+                            pendingVerifyFrames.clear()
+                            pendingVerifyFrames.add(buf.copyOf(minOf(read, frameBytes)))
+                        } else {
+                            val start = preRollStart(preRollWrite, preRollCount, preRollSize)
+                            for (i in 0 until preRollCount) {
+                                enqueueSpeechFrame(preRoll[(start + i) % preRollSize], frameBytes)
+                            }
+                            preRollCount = 0
+                            gateOpenFramesLeft = HANGOVER_FRAMES
+                        }
                     }
                 } else {
                     consecutiveVoiceFrames = 0
@@ -839,13 +920,17 @@ class JarvisLoudAudioEngine(
             runCatching { audioTrack?.release() }; audioTrack = null
         }
 
+        val wasCallProxy = cellularCallProxyMode
+        cellularCallProxyMode = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { audioManager.clearCommunicationDevice() }
         } else {
             @Suppress("DEPRECATION")
             runCatching { audioManager.isSpeakerphoneOn = false }
         }
-        runCatching { audioManager.mode = AudioManager.MODE_NORMAL }
+        if (!wasCallProxy) {
+            runCatching { audioManager.mode = AudioManager.MODE_NORMAL }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { req -> runCatching { audioManager.abandonAudioFocusRequest(req) } }

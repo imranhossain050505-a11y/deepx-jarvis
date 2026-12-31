@@ -941,9 +941,9 @@ class JarvisLiveCompanionTest {
 
     @Test
     fun atomicSendToolsOneWordSendReflexAndHardSafetyGuardsWorkCleanly() {
-        // 1. Hands-free quick send defaults to BuildConfig.ENABLE_SCREEN_CONTROL (true on sideload, false on playStore)
+        // 1. Hands-free quick send defaults to false across all builds for human-confirmation safety
         assertEquals(
-            BuildConfig.ENABLE_SCREEN_CONTROL,
+            false,
             ai.skydive.agent.core.AgentPrefs.isHandsFreeQuickSendEnabled(context)
         )
 

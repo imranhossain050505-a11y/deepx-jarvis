@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Telegram Official Blue Circle Badge -->
+    <path
+        android:fillColor="#FF229ED9"
+        android:pathData="M24,24m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+    <!-- Crisp White Telegram Paper Plane -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34.2,14.8L11.8,23.5c-1.5,0.6 -1.5,1.5 -0.3,1.8l5.7,1.8l13.2,-8.3c0.6,-0.4 1.2,-0.2 0.7,0.2l-10.7,9.7l-0.4,5.9c0.6,0 0.8,-0.3 1.2,-0.6l2.8,-2.7l5.8,4.3c1.1,0.6 1.8,0.3 2.1,-1l3.8,-17.8C36.1,15.2 35.1,14.4 34.2,14.8z" />
+</vector>

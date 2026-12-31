@@ -7,15 +7,16 @@ import java.util.UUID
  * Preferred speech/recognition language selection exposed in Settings.
  */
 enum class VoiceLanguagePref(val label: String, val sttTag: String, val wireValue: String) {
-    AUTO("Auto (Hi + En)", "en-IN", "auto"),
-    EN_IN("English", "en-IN", "en-IN"),
-    HI_IN("Hindi", "hi-IN", "hi-IN");
+    BN_BD("বাংলা BD", "bn-BD", "bn-BD"),
+    AUTO("Auto", "bn-BD", "auto"),
+    EN_US("English", "en-US", "en-US");
 
     companion object {
         fun fromWire(raw: String?): VoiceLanguagePref = when (raw?.trim()?.lowercase()) {
-            "en-in", "en" -> EN_IN
-            "hi-in", "hi" -> HI_IN
-            else -> AUTO
+            "bn-bd", "bn_bd", "bn", "bangla", "bengali" -> BN_BD
+            "en-us", "en_us", "en-in", "en" -> EN_US
+            "auto" -> AUTO
+            else -> BN_BD
         }
     }
 }

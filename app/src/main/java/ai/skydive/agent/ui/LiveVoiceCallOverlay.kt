@@ -285,7 +285,7 @@ fun LiveVoiceCallOverlay(
                                 McpState.enqueueUserMessage("[VISUAL_MEDIA_TASK] $payload", source = "visual_flow_mcp")
                                 ai.skydive.agent.education.VisualLessonState.markCardPending(card.badge, "image")
                             } else {
-                                ai.skydive.agent.education.VisualLessonState.setMediaStatus("Pair AntiGem + Google Flow for HD transparent renders")
+                                ai.skydive.agent.education.VisualLessonState.setMediaStatus("Connect Gemini API in Settings for HD renders")
                             }
                         },
                         onClose = { ai.skydive.agent.education.VisualLessonState.dismiss() }
@@ -297,6 +297,15 @@ fun LiveVoiceCallOverlay(
                 LiveCompanion(level, orbState, isMuted, characterId, onInterrupt)
 
                 Spacer(modifier = Modifier.height(10.dp))
+
+                // Opensky-inspired reactive voice peak waveform visualizer
+                VoicePeakWaveformBar(
+                    level = level,
+                    active = !isMuted && (orbState == VoiceOrbState.LISTENING || orbState == VoiceOrbState.SPEAKING),
+                    accentColor = primaryColor
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 AnimatedContent(
                     targetState = statusText,
@@ -557,4 +566,46 @@ private fun LiveGlow(
             }
         }
     })
+}
+
+/**
+ * Opensky-inspired minimal reactive voice peak visualizer bar for calm visual speech feedback.
+ */
+@Composable
+private fun VoicePeakWaveformBar(
+    level: androidx.compose.runtime.State<Float>?,
+    active: Boolean,
+    accentColor: Color
+) {
+    val raw = level?.value ?: 0f
+    val normalized = if (!active) 0.08f else ((raw + 2f) / 12f).coerceIn(0.12f, 1f)
+    val smoothAmp by animateFloatAsState(
+        targetValue = normalized,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 360f),
+        label = "opensky_peak_amp"
+    )
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth(0.56f)
+            .height(24.dp)
+    ) {
+        val barCount = 15
+        val spacing = size.width / (barCount + 1)
+        val centerIdx = barCount / 2f
+        val barWidth = (spacing * 0.42f).coerceAtLeast(3f)
+        for (i in 0 until barCount) {
+            val dist = kotlin.math.abs(i - centerIdx) / centerIdx
+            val envelope = (1f - dist * 0.72f).coerceIn(0.18f, 1f)
+            val h = (size.height * (0.18f + 0.82f * smoothAmp * envelope)).coerceIn(4f, size.height)
+            val x = spacing * (i + 1)
+            val top = (size.height - h) / 2f
+            drawLine(
+                color = accentColor.copy(alpha = if (active) (0.45f + 0.55f * envelope) else 0.25f),
+                start = Offset(x, top),
+                end = Offset(x, top + h),
+                strokeWidth = barWidth,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        }
+    }
 }

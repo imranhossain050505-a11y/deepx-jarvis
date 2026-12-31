@@ -17,22 +17,33 @@ class JarvisIdentityTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
 
     @Test fun localIntroductionMatchesLanguage() {
-        JarvisIdentity.reply(context, "Reset your name")
-        assertEquals("I'm your personal Jarvis. You can give me any name you like.",
+        JarvisIdentity.setNameFromSettings(context, "")
+        assertEquals("I'm your personal Jarvis.",
             SmartLocalBrain.tryInstantSmallTalk(context, "Hey Jarvis, who are you?")?.reply)
         assertTrue(JarvisIdentity.reply(context, "Aap kaun ho?")!!.contains("personal Jarvis"))
         assertTrue(JarvisIdentity.reply(context, "आप कौन हैं?")!!.contains("जार्विस"))
         assertTrue(JarvisIdentity.reply(context, "तिमी को हौ?")!!.contains("जार्विस"))
     }
 
-    @Test fun nicknameSurvivesNextPromptAndCanBeReset() {
-        JarvisIdentity.reply(context, "I'll call you Nova.")
+    @Test fun voiceCannotChangeNameButSettingsCan() {
+        JarvisIdentity.setNameFromSettings(context, "Jarvis")
+        val refused = JarvisIdentity.reply(context, "I'll call you Nova.")
+        assertNotNull(refused)
+        assertTrue(refused!!.contains("Settings", ignoreCase = true))
+        assertEquals("Jarvis", JarvisIdentity.effectiveName(context))
+
+        val refusedHi = JarvisIdentity.reply(context, "Tumhara naam Zara rakho")
+        assertNotNull(refusedHi)
+        assertEquals("Jarvis", JarvisIdentity.effectiveName(context))
+
+        JarvisIdentity.setNameFromSettings(context, "Nova")
+        assertEquals("Nova", JarvisIdentity.effectiveName(context))
         assertTrue(JarvisIdentity.reply(context, "What's your name?")!!.contains("Nova"))
         assertTrue(JarvisIdentity.prompt(context).contains("«Nova»"))
-        JarvisIdentity.reply(context, "Tumhara naam Zara rakho")
-        assertEquals("Zara", JarvisIdentity.name(context))
+
+        // Voice reset must also be blocked
         JarvisIdentity.reply(context, "Reset your name")
-        assertNull(JarvisIdentity.name(context))
+        assertEquals("Nova", JarvisIdentity.effectiveName(context))
     }
 
     @Test fun unrelatedSpeechCannotChangeNames() {

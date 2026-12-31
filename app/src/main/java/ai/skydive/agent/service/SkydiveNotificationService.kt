@@ -57,13 +57,17 @@ class SkydiveNotificationService : NotificationListenerService() {
         private val TRACKED_SOCIAL_PACKAGES: Map<String, String> = mapOf(
             "com.whatsapp" to "whatsapp",
             "com.whatsapp.w4b" to "whatsapp_business",
+            "com.imo.android.imoim" to "imo",
+            "com.imo.android.imoimbeta" to "imo",
+            "com.imo.android.imoimhd" to "imo",
             "com.instagram.android" to "instagram",
             "com.zhiliaoapp.musically" to "tiktok",
             "com.ss.android.ugc.trill" to "tiktok",
             "com.google.android.gm" to "gmail",
             "com.facebook.orca" to "messenger",
             "com.facebook.mlite" to "messenger",
-            "org.telegram.messenger" to "telegram"
+            "org.telegram.messenger" to "telegram",
+            "org.thunderdog.challegram" to "telegram"
         )
 
         /**
@@ -231,6 +235,20 @@ class SkydiveNotificationService : NotificationListenerService() {
                 clearable
             }.getOrDefault(0)
             return count
+        }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        super.onNotificationPosted(sbn)
+        if (sbn != null) {
+            runCatching { ai.skydive.agent.call.VoipCallAssistant.onNotificationPosted(applicationContext, sbn) }
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        super.onNotificationRemoved(sbn)
+        if (sbn != null) {
+            runCatching { ai.skydive.agent.call.VoipCallAssistant.onNotificationRemoved(applicationContext, sbn) }
         }
     }
 

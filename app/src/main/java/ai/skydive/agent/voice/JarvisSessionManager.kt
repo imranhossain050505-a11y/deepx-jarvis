@@ -324,17 +324,20 @@ object JarvisSessionManager {
      * Simulates or triggers an idle silence check-in if the user has remained silent for
      * [idleCheckInTimeoutMs] during an active session. Never terminates the session.
      */
-    fun triggerIdleCheckInIfListening(preferHindi: Boolean = false): Boolean {
+    fun triggerIdleCheckInIfListening(
+        preferHindi: Boolean = false,
+        preferBengali: Boolean = false
+    ): Boolean {
         val callback: ((String) -> Unit)?
         synchronized(lock) {
             if (!sessionActive.get() || _state.value != JarvisSessionState.LISTENING) return false
             if (!idlePromptSpokenForWindow.compareAndSet(false, true)) return false
             callback = idleSpeakCallback
         }
-        val prompt = if (preferHindi) {
-            "मैं यहीं हूँ। आगे क्या करना चाहेंगे?"
-        } else {
-            "I'm still here. What would you like to do next?"
+        val prompt = when {
+            preferBengali -> "আমি এখানেই আছি। আর কিছু করতে হবে?"
+            preferHindi -> "मैं यहीं हूँ। आगे क्या करना चाहेंगे?"
+            else -> "I'm still here. What would you like to do next?"
         }
         callback?.invoke(prompt)
         return true
@@ -368,8 +371,11 @@ object JarvisSessionManager {
         cancelIdleTimerLocked()
         if (!sessionActive.get() || idlePromptSpokenForWindow.get()) return
         val task = Runnable {
-            val hindi = McpState.voiceLanguage.value == ai.skydive.agent.core.VoiceLanguagePref.HI_IN
-            triggerIdleCheckInIfListening(preferHindi = hindi)
+            val lang = McpState.voiceLanguage.value
+            triggerIdleCheckInIfListening(
+                preferHindi = false,
+                preferBengali = lang != ai.skydive.agent.core.VoiceLanguagePref.EN_US
+            )
         }
         idleCheckInRunnable = task
         mainHandler.postDelayed(task, idleCheckInTimeoutMs)

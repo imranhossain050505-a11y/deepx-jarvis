@@ -18,11 +18,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Dedicated Google AI Studio Live Transcription client using `gemini-3.5-transcribe-live`
- * over `BidiGenerateContent` WebSocket (August/November 2026 GA spec).
+ * over `BidiGenerateContent` WebSocket.
  *
  * Delivers:
- *  - Ultra-clear automatic multilingual detection (Hindi, Hinglish, Nepali, English, 80+ languages)
- *  - Custom vocabulary biasing (up to 1,000 proper nouns like "Ratan Tata", "Deepx", "Jarvis")
+ *  - Accurate Bangladeshi Bengali (bn-BD) and English speech recognition
+ *  - Custom vocabulary biasing for common Bangladeshi words, apps, and voice commands
  *  - Real-time `interimInputTranscription` partial captions + finalized `inputTranscription` events
  *  - Seamless coexistence with `gemini-3.8-live` (screen + voice + actions) in the same Live API stack
  */
@@ -35,14 +35,17 @@ class GeminiLiveTranscribeClient(
         const val MODEL = "gemini-3.5-transcribe-live"
         const val SAMPLE_RATE = 16_000
 
+        val DEFAULT_LANGUAGE_CODES = listOf("bn-BD", "en-US")
+
         val DEFAULT_CUSTOM_VOCAB = listOf(
-            "Jarvis", "Deepx", "AntiGem", "Ratan Tata", "Tata Group",
-            "ISRO", "UPI", "WhatsApp", "YouTube", "Instagram", "Spotify",
-            "Reddit", "Wikipedia", "Google AI Studio", "Gemini"
+            "Jarvis", "Deepx", "বাংলাদেশ", "ঢাকা", "বিকাশ", "নগদ", "রকেট",
+            "হোয়াটসঅ্যাপ", "ইমো", "মেসেঞ্জার", "টেলিগ্রাম", "ইউটিউব",
+            "WhatsApp", "imo", "Messenger", "Telegram", "YouTube",
+            "bKash", "Nagad", "Settings", "Wi-Fi", "Google AI Studio", "Gemini"
         )
 
         internal fun buildSetupJson(
-            languageCodes: List<String> = emptyList(),
+            languageCodes: List<String> = DEFAULT_LANGUAGE_CODES,
             customVocabulary: List<String> = DEFAULT_CUSTOM_VOCAB
         ): String = buildJsonObject {
             put("setup", buildJsonObject {
@@ -51,8 +54,9 @@ class GeminiLiveTranscribeClient(
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("TEXT")) })
                 })
                 put("inputAudioTranscription", buildJsonObject {
+                    val langs = languageCodes.ifEmpty { DEFAULT_LANGUAGE_CODES }
                     put("languageCodes", buildJsonArray {
-                        languageCodes.forEach { add(JsonPrimitive(it)) }
+                        langs.forEach { add(JsonPrimitive(it)) }
                     })
                     val vocab = customVocabulary.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(1_000)
                     if (vocab.isNotEmpty()) {
@@ -97,8 +101,7 @@ class GeminiLiveTranscribeClient(
         close()
         val latch = CountDownLatch(1)
         setupLatch = latch
-        val encoded = URLEncoder.encode(cleanKey, StandardCharsets.UTF_8.name())
-        val uri = URI("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$encoded")
+        val uri = URI("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
         val socket = LightweightTlsWebSocket(
             uri = uri,
             extraHeaders = mapOf("x-goog-api-key" to cleanKey),

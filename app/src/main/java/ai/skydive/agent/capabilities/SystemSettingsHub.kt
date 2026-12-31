@@ -88,32 +88,60 @@ object SystemSettingsHub {
     }
 
     fun setFlashlight(context: Context, enabled: Boolean? = null): SettingActionResult {
-        ensureTorchCallback(context)
-        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        val appCtx = context.applicationContext ?: context
+        ensureTorchCallback(appCtx)
+        val cm = appCtx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
             ?: return SettingActionResult(false, "Camera torch service isn't available on this device.")
 
-        val torchCameraId = runCatching {
-            cm.cameraIdList.firstOrNull { id ->
-                val chars = cm.getCameraCharacteristics(id)
-                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-                val lensFacing = chars.get(CameraCharacteristics.LENS_FACING)
-                hasFlash && (lensFacing == CameraCharacteristics.LENS_FACING_BACK || lensFacing == null)
-            } ?: cm.cameraIdList.firstOrNull { id ->
-                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        val candidateIds = runCatching {
+            val allWithFlash = cm.cameraIdList.filter { id ->
+                runCatching {
+                    cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }.getOrDefault(false)
             }
-        }.getOrNull() ?: return SettingActionResult(false, "This device doesn't have a hardware flashlight.")
+            val backFirst = allWithFlash.sortedBy { id ->
+                val facing = runCatching {
+                    cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)
+                }.getOrNull()
+                when (facing) {
+                    CameraCharacteristics.LENS_FACING_BACK -> 0
+                    null -> 1
+                    else -> 2
+                }
+            }
+            backFirst
+        }.getOrDefault(emptyList())
+
+        if (candidateIds.isEmpty()) {
+            return SettingActionResult(false, "This device doesn't have a hardware flashlight.")
+        }
 
         val next = enabled ?: !torchEnabledState
-        return runCatching {
-            cm.setTorchMode(torchCameraId, next)
-            torchEnabledState = next
-            SettingActionResult(
-                ok = true,
-                detail = if (next) "Turned flashlight on." else "Turned flashlight off."
-            )
-        }.getOrElse {
-            SettingActionResult(false, "Couldn't switch the flashlight right now (camera may be in use).")
+        var lastError: Throwable? = null
+        for (torchCameraId in candidateIds) {
+            val ok = runCatching {
+                cm.setTorchMode(torchCameraId, next)
+                torchEnabledState = next
+                true
+            }.onFailure { err ->
+                lastError = err
+            }.getOrDefault(false)
+            if (ok) {
+                return SettingActionResult(
+                    ok = true,
+                    detail = if (next) "Turned flashlight on." else "Turned flashlight off."
+                )
+            }
         }
+        val reason = lastError?.message?.take(60)?.takeIf { it.isNotBlank() }
+        return SettingActionResult(
+            ok = false,
+            detail = if (reason != null) {
+                "Couldn't switch flashlight ($reason)."
+            } else {
+                "Couldn't switch the flashlight right now (camera may be in use)."
+            }
+        )
     }
 
     fun setTimer(context: Context, durationSeconds: Int, label: String? = null, skipUi: Boolean = true): SettingActionResult {

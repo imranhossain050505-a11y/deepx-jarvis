@@ -27,13 +27,17 @@ internal object FastRoute {
 
     fun preferNetwork(context: Context, mode: OneTaskModelOverride): Boolean {
         val provider = AgentPrefs.getBrainProvider(context)
-        val key = if (provider == BrainProviderType.GEMINI_FREE) AgentPrefs.getEffectiveGeminiApiKey(context)
-            else AgentPrefs.getBrainApiKey(context)
+        val key = when (provider) {
+            BrainProviderType.GEMINI_FREE -> AgentPrefs.getEffectiveGeminiApiKey(context)
+            BrainProviderType.META_MUSE -> AgentPrefs.getEffectiveMetaMuseApiKey(context)
+            BrainProviderType.MUSE_MCP -> AgentPrefs.getMuseMcpUrl(context)
+            else -> AgentPrefs.getBrainApiKey(context)
+        }
         return preferNetwork(mode,provider,key.isNotBlank(),key.isNotBlank() && online(context))
     }
 
-    private val current = Regex("""(?i)\b(?:weather|temperature|forecast|price|prices|exchange rate|score|scores|stock price|right now|latest|today|current|live|aaj|abhi|mausam|bhav)\b|मौसम|आज|अभी|तापमान|भाव|कीमत|स्कोर|ताज़ा|ताजा|लेटेस्ट""")
-    private val privateOrAction = Regex("""(?i)\b(?:i|we|my|me at|our|your|here|near me|open|click|tap|scroll|send|call|set|remind|alarm|schedule|play|turn on|turn off|make|create|generate|render|animate|draw|video|image|photo|poster|clip|battery|time now|date today|time is it|messages?|contact|location|address|password|email|otp|screen|device|phone|clipboard|mera|meri|mere)\b|मेरे|मेरी|मेरा|खोल|भेज|फोन|स्क्रीन|पासवर्ड|अलार्म|बनाओ|वीडियो|फोटो|इमेज|@|https?://""")
+    private val current = Regex("""(?i)\b(?:weather|temperature|forecast|price|prices|exchange rate|score|scores|stock price|right now|latest|today|current|live|ajker|ekhon)\b|আবহাওয়া|আবহাওয়া|আজকের|এখন|দাম|খবর|তাপমাত্রা|স্কোর|ডলার""")
+    private val privateOrAction = Regex("""(?i)\b(?:i|we|my|me at|our|your|here|near me|open|click|tap|scroll|send|call|set|remind|alarm|schedule|play|turn on|turn off|make|create|generate|render|animate|draw|video|image|photo|poster|clip|battery|time now|date today|time is it|messages?|contact|location|address|password|email|otp|screen|device|phone|clipboard)\b|আমার|খোলো|পাঠাও|কল|স্ক্রিন|পাসওয়ার্ড|অ্যালার্ম|@|https?://""")
     fun liveFact(text: String) = current.containsMatchIn(text) && !privateOrAction.containsMatchIn(text) &&
-        Regex("""(?i)\b(?:weather|forecast|temperature|price|prices|rate|score|scores|match|news|market|bitcoin|gold|stock|dollar|election|mausam|bhav|president|prime minister|ceo|population)\b|मौसम|तापमान|भाव|कीमत|स्कोर|समाचार|खबर|मैच|बाज़ार""").containsMatchIn(text)
+        Regex("""(?i)\b(?:weather|forecast|temperature|price|prices|rate|score|scores|match|news|market|bitcoin|gold|stock|dollar|election|president|prime minister|ceo|population)\b|আবহাওয়া|আবহাওয়া|তাপমাত্রা|দাম|স্কোর|খবর|ম্যাচ|ডলার|বাজার|সোনা""").containsMatchIn(text)
 }

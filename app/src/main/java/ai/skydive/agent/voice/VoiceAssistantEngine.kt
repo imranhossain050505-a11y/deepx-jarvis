@@ -40,7 +40,7 @@ data class NeuralTtsConfig(
     val providerName: String = "android-hd",
     val endpointUrl: String? = null,
     val voiceId: String? = null,
-    val preferredLanguageTag: String = "en-IN",
+    val preferredLanguageTag: String = "bn-BD",
     val speechRate: Float = 0.96f,
     val pitch: Float = 1.02f
 )
@@ -195,7 +195,7 @@ class AndroidTtsProvider(
 
     @Volatile private var pendingSpeech: PendingSpeech? = null
     @Volatile private var lastText: String = ""
-    @Volatile private var lastLanguageTag: String = "en-IN"
+    @Volatile private var lastLanguageTag: String = "bn-BD"
     @Volatile private var lastRetriedOffline: Boolean = false
 
     private val cachedVoices = java.util.concurrent.ConcurrentHashMap<String, Voice>()
@@ -312,7 +312,11 @@ class AndroidTtsProvider(
         currentOnStart = onStart
         currentOnDone = onDone
         selectBestNaturalVoice(engine, languageTag, forceOffline = preferInstantLocal)
-        val rate = if (SmartLocalBrain.containsDevanagari(text)) 0.93f else config.speechRate
+        val rate = when {
+            SmartLocalBrain.containsDevanagari(text) -> 0.93f
+            SmartLocalBrain.containsBengali(text) -> 0.95f
+            else -> config.speechRate
+        }
         val expression = ai.skydive.agent.core.SpeechExpression.update(text)
         engine.setSpeechRate((rate * expression.pace).coerceIn(0.8f, 1.25f))
         engine.setPitch((config.pitch * expression.pitch).coerceIn(0.9f, 1.12f))
@@ -403,9 +407,9 @@ class AndroidTtsProvider(
         if (avail >= TextToSpeech.LANG_AVAILABLE) {
             engine.language = targetLocale
         } else {
-            val indianEn = Locale.forLanguageTag("en-IN")
-            val enInAvail = runCatching { engine.isLanguageAvailable(indianEn) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-            engine.language = if (enInAvail >= TextToSpeech.LANG_AVAILABLE) indianEn else Locale.US
+            val banglaBd = Locale.forLanguageTag("bn-BD")
+            val bnAvail = runCatching { engine.isLanguageAvailable(banglaBd) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            engine.language = if (bnAvail >= TextToSpeech.LANG_AVAILABLE && targetLocale.language.equals("bn", true)) banglaBd else Locale.US
         }
     }
 
@@ -414,7 +418,7 @@ class AndroidTtsProvider(
         val locale = voice.locale
         val nameLower = voice.name.lowercase(Locale.US)
         if (locale != null && locale.country.equals(targetLocale.country, ignoreCase = true)) {
-            score += 45
+            score += if (targetLocale.language.equals("bn", ignoreCase = true)) 75 else 45
         }
         if (voice.quality >= Voice.QUALITY_VERY_HIGH) {
             score += 70
@@ -632,10 +636,11 @@ class VoiceAssistantEngine(
 
     private fun liveCallGreeting(): String {
         val name = AgentPrefs.getUserName(appContext).trim().split(Regex("\\s+")).firstOrNull().orEmpty()
-        val hindi = McpState.voiceLanguage.value == ai.skydive.agent.core.VoiceLanguagePref.HI_IN
+        val lang = McpState.voiceLanguage.value
+        val bengali = lang == ai.skydive.agent.core.VoiceLanguagePref.BN_BD || lang == ai.skydive.agent.core.VoiceLanguagePref.AUTO
         return when {
-            hindi && name.isNotEmpty() -> "नमस्ते $name, मैं तैयार हूँ। क्या करना है?"
-            hindi -> "नमस्ते, मैं सुन रहा हूँ। बताइए क्या करना है?"
+            bengali && name.isNotEmpty() -> "হ্যালো $name! আমি রেডি আছি, বলুন কী করতে হবে?"
+            bengali -> "হ্যালো! আমি শুনছি, বলুন আজ কীভাবে সাহায্য করতে পারি?"
             name.isNotEmpty() -> "Hey $name! I'm here. What are we working on?"
             else -> "Hey! I'm here. What are we working on?"
         }
@@ -709,6 +714,88 @@ class VoiceAssistantEngine(
                 }
             }
         )
+    }
+
+    /**
+     * Starts an isolated full-duplex AI conversation for an answered incoming phone call
+     * (or a local test simulation). Phone control tools and screen vision are disabled so
+     * callers can only talk naturally and leave a message for the owner.
+     */
+    fun startPhoneCallProxySession(
+        systemPrompt: String,
+        initialGreetingPrompt: String,
+        fallbackSpokenGreeting: String,
+        cellularCallProxy: Boolean,
+        onTranscriptLine: (speaker: String, text: String) -> Unit,
+        onEngineStateLabel: (String) -> Unit = {}
+    ) {
+        runOnMain {
+            // Stop any prior companion session cleanly before bridging the incoming call
+            if (liveAudioActive.getAndSet(false) || liveAudioEngine.isActive()) {
+                liveAudioEngine.stopSession()
+            }
+            continuousMode.set(false)
+            bargeInVad.stopMonitoring()
+            silentSession.stop()
+            runCatching { recognizer?.cancel() }
+            voicePipeline.stopAll()
+
+            val geminiKey = AgentPrefs.getEffectiveGeminiApiKey(appContext)
+            val online = ai.skydive.agent.brain.FastRoute.online(appContext)
+            if (geminiKey.isNotBlank() && online) {
+                liveAudioActive.set(true)
+                McpState.setLiveCall(true)
+                McpState.setLiveModeLabel("AI Call Assistant")
+                McpState.setCaption("Jarvis is talking to the caller...")
+                JarvisSessionManager.startSession(
+                    context = appContext,
+                    idleTimeoutMs = 120_000L,
+                    onIdleCheckInSpeak = {},
+                    onOffline = {},
+                    onNetworkRestored = {}
+                )
+                McpService.start(appContext, voiceOnly = true)
+                onEngineStateLabel("Gemini Live Call AI")
+                liveAudioEngine.startSession(
+                    geminiApiKey = geminiKey,
+                    voiceMode = LiveVoiceMode.GEMINI_NATIVE_AUDIO,
+                    geminiVoiceName = AgentPrefs.getGeminiVoiceName(appContext),
+                    customSystemPrompt = systemPrompt,
+                    initialPrompt = initialGreetingPrompt,
+                    cellularCallProxy = cellularCallProxy,
+                    onCallTranscript = onTranscriptLine,
+                    onFallback = { reason ->
+                        runOnMain {
+                            liveAudioActive.set(false)
+                            McpState.appendLog("Call AI live fallback: $reason")
+                            onEngineStateLabel("Offline Voice Greeting")
+                            onTranscriptLine("Jarvis", fallbackSpokenGreeting)
+                            speak(fallbackSpokenGreeting, fastLocal = false)
+                        }
+                    }
+                )
+            } else {
+                // Offline or no Gemini API key: still answer and speak the owner's greeting aloud
+                onEngineStateLabel("Offline Voice Greeting")
+                McpState.setCaption("Speaking caller greeting...")
+                onTranscriptLine("Jarvis", fallbackSpokenGreeting)
+                speak(fallbackSpokenGreeting, fastLocal = false)
+            }
+        }
+    }
+
+    fun stopPhoneCallProxySession() {
+        runOnMain {
+            if (liveAudioActive.getAndSet(false) || liveAudioEngine.isActive()) {
+                liveAudioEngine.stopSession()
+            }
+            voicePipeline.stopAll()
+            JarvisSessionManager.stopSession()
+            McpState.setLiveCall(false)
+            McpState.setLiveModeLabel("")
+            McpState.setOrbState(VoiceOrbState.IDLE)
+            McpState.setCaption(warmIdlePrompt())
+        }
     }
 
     fun startLiveCall() {
@@ -843,10 +930,10 @@ class VoiceAssistantEngine(
             McpState.setOrbState(VoiceOrbState.IDLE)
             McpState.setCaption(warmIdlePrompt())
             if (speakGoodbye) {
-                val bye = if (McpState.voiceLanguage.value == ai.skydive.agent.core.VoiceLanguagePref.HI_IN) {
-                    "ठीक है, फिर बात करते हैं।"
-                } else {
-                    "Talk soon."
+                val bye = when (McpState.voiceLanguage.value) {
+                    ai.skydive.agent.core.VoiceLanguagePref.BN_BD,
+                    ai.skydive.agent.core.VoiceLanguagePref.AUTO -> "ঠিক আছে, পরে আবার কথা হবে।"
+                    else -> "Talk soon."
                 }
                 speak(bye, fastLocal = false)
             } else {
@@ -1108,10 +1195,10 @@ class VoiceAssistantEngine(
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                // Fast conversational endpointing (~280-360ms snappy turn-taking)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 320L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 360L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 280L)
+                // Bangla-friendly endpointing so natural Bangla pauses are never cut off mid-sentence
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 420L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 950L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     // Keep ONE SpeechRecognizer session open on Android 13+ so Google's start/end earcon
@@ -1120,31 +1207,36 @@ class VoiceAssistantEngine(
                         RecognizerIntent.EXTRA_SEGMENTED_SESSION,
                         RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS
                     )
-                    // Balanced pause tolerance: never clips mid-sentence ("Acha, ... Ratan Tata") and never hangs 15s!
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1150L)
                     val biases = ArrayList<String>().apply {
                         add("Deepx")
                         add("Jarvis")
-                        add("AntiGem")
-                        add("Ratan Tata")
-                        add("Tata Group")
-                        add("Wikipedia")
-                        add("Reddit")
-                        add("ISRO")
-                        add("Google AI Studio")
+                        add("জারভিস")
+                        add("বাংলাদেশ")
+                        add("ঢাকা")
+                        add("বিকাশ")
+                        add("নগদ")
+                        add("রকেট")
+                        add("হোয়াটসঅ্যাপ")
+                        add("ইমো")
+                        add("মেসেঞ্জার")
+                        add("টেলিগ্রাম")
+                        add("ইউটিউব")
+                        add("কল দাও")
+                        add("কল করো")
+                        add("ভয়েস কল")
+                        add("থামো")
+                        add("চুপ করো")
+                        add("WhatsApp")
+                        add("imo")
+                        add("Messenger")
+                        add("Telegram")
+                        add("YouTube")
+                        add("Settings")
                         add("Gemini")
-                        add("explain visually")
-                        add("Mahabharat")
-                        add("devotional song")
-                        add("AI news")
-                        add("play the first result")
-                        add("play the second one")
                         add("open settings")
                         add("stop talking")
                         add("stop jarvis")
-                        add("YouTube")
-                        add("Spotify")
-                        add("WhatsApp")
                         val ownerName = AgentPrefs.getUserName(appContext)
                         if (ownerName.isNotBlank()) add(ownerName)
                         val activeApp = JarvisContextMemory.activeAppName
@@ -1232,9 +1324,10 @@ class VoiceAssistantEngine(
 
         val langPref = McpState.voiceLanguage.value
         val langTag = when {
-            SmartLocalBrain.containsDevanagari(cleaned) -> "hi-IN"
-            langPref == ai.skydive.agent.core.VoiceLanguagePref.HI_IN -> "hi-IN"
-            else -> "en-IN"
+            SmartLocalBrain.containsBengali(cleaned) -> "bn-BD"
+            langPref == ai.skydive.agent.core.VoiceLanguagePref.BN_BD -> "bn-BD"
+            langPref == ai.skydive.agent.core.VoiceLanguagePref.AUTO -> "bn-BD"
+            else -> "en-US"
         }
 
         // Fast-path: pipe directly into active gapless Cartesia AudioTrack channel!
@@ -1301,9 +1394,10 @@ class VoiceAssistantEngine(
 
             val langPref = McpState.voiceLanguage.value
             val langTag = when {
-                SmartLocalBrain.containsDevanagari(cleaned) -> "hi-IN"
-                langPref == ai.skydive.agent.core.VoiceLanguagePref.HI_IN -> "hi-IN"
-                else -> "en-IN"
+                SmartLocalBrain.containsBengali(cleaned) -> "bn-BD"
+                langPref == ai.skydive.agent.core.VoiceLanguagePref.BN_BD -> "bn-BD"
+                langPref == ai.skydive.agent.core.VoiceLanguagePref.AUTO -> "bn-BD"
+                else -> "en-US"
             }
             voicePipeline.speakNatural(
                 text = cleaned,

@@ -44,42 +44,29 @@ enum class RelationshipBond(val wire: String, val label: String, val guidance: S
 
 object UniversalLanguageRouter {
 
-    private val NEPALI_DEVANAGARI_HINTS = listOf(
-        "छ", "छु", "छैन", "छौ", "छन्", "थियो", "हुन्छ", "होइन", "तिमी", "तपाईं",
-        "मलाई", "कस्तो", "गर्नु", "गर्छु", "नेपाल", "दाइ", "दिदी", "साथी", "राम्रो", "के छ"
-    )
-    private val NEPALI_ROMAN_HINTS = listOf(
-        "kasto", "k cha", "k xa", "timi", "tapai", "malai", "huncha", "hunxa",
-        "ramro", "sathi", "garnu", "dai", "didi", "chha", "chaina", "thikai"
-    )
-    private val HINGLISH_ROMAN_HINTS = listOf(
-        "bhai", "yaar", "kya", "kaise", "karo", "kholo", "bhejo", "samjha", "mera", "meri", "nahi", "haan", "accha", "theek"
+    private val BANGLISH_ROMAN_HINTS = listOf(
+        "kemon", "achen", "acho", "vaia", "bhai", "korbo", "koro", "bolo", "amake", "amar",
+        "tumi", "apni", "dhaka", "bangladesh", "khobor", "valo", "bhalo", "bujhte",
+        "parba", "parben", "cholo", "thakbe", "hobe", "keno", "kothay", "ekhon",
+        "khub", "darun", "shuncho", "bolchi", "ache", "nei", "taka", "bkash", "nagad",
+        "call dao", "kotha bolo", "thamo", "chup"
     )
 
     /**
-     * Accurately identifies the spoken/written language ISO code across 25+ world scripts
-     * (including Nepali vs Hindi Devanagari) for Cartesia Sonic 3.6, Android HD TTS, and STT.
+     * Accurately identifies the spoken/written language ISO code (prioritizing Bangladeshi Bengali
+     * and English) for TTS and STT routing.
      */
-    fun detectLanguageCode(text: String, preferredTag: String = "auto"): String {
+    fun detectLanguageCode(text: String, preferredTag: String = "bn-BD"): String {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return fallbackFromPref(preferredTag)
 
-        var hasDeva = false; var hasBengali = false; var hasGurmukhi = false
-        var hasGujarati = false; var hasTamil = false; var hasTelugu = false
-        var hasKannada = false; var hasMalayalam = false; var hasArabic = false
+        var hasBengali = false; var hasArabic = false
         var hasHangul = false; var hasKana = false; var hasCjk = false
         var hasCyrillic = false; var hasThai = false
 
         for (ch in trimmed) {
             when (ch.code) {
-                in 0x0900..0x097F -> hasDeva = true
                 in 0x0980..0x09FF -> hasBengali = true
-                in 0x0A00..0x0A7F -> hasGurmukhi = true
-                in 0x0A80..0x0AFF -> hasGujarati = true
-                in 0x0B80..0x0BFF -> hasTamil = true
-                in 0x0C00..0x0C7F -> hasTelugu = true
-                in 0x0C80..0x0CFF -> hasKannada = true
-                in 0x0D00..0x0D7F -> hasMalayalam = true
                 in 0x0600..0x06FF -> hasArabic = true
                 in 0xAC00..0xD7AF -> hasHangul = true
                 in 0x3040..0x30FF -> hasKana = true
@@ -90,14 +77,7 @@ object UniversalLanguageRouter {
         }
 
         return when {
-            hasDeva -> if (preferredTag.startsWith("ne", true) || NEPALI_DEVANAGARI_HINTS.any { trimmed.contains(it) }) "ne" else "hi"
             hasBengali -> "bn"
-            hasGurmukhi -> "pa"
-            hasGujarati -> "gu"
-            hasTamil -> "ta"
-            hasTelugu -> "te"
-            hasKannada -> "kn"
-            hasMalayalam -> "ml"
             hasArabic -> "ar"
             hasHangul -> "ko"
             hasKana -> "ja"
@@ -107,8 +87,7 @@ object UniversalLanguageRouter {
             else -> {
                 val low = " " + trimmed.lowercase(Locale.US) + " "
                 when {
-                    NEPALI_ROMAN_HINTS.count { low.contains(" $it ") } >= 1 -> "ne"
-                    HINGLISH_ROMAN_HINTS.count { low.contains(" $it ") } >= 2 -> "hi"
+                    BANGLISH_ROMAN_HINTS.count { low.contains(" $it ") } >= 2 -> "bn"
                     else -> fallbackFromPref(preferredTag)
                 }
             }
@@ -116,14 +95,7 @@ object UniversalLanguageRouter {
     }
 
     fun toBcp47LocaleTag(langCode: String): String = when (langCode.lowercase(Locale.US)) {
-        "ne" -> "ne-NP"
-        "hi" -> "hi-IN"
-        "bn" -> "bn-IN"
-        "ta" -> "ta-IN"
-        "te" -> "te-IN"
-        "mr" -> "mr-IN"
-        "gu" -> "gu-IN"
-        "pa" -> "pa-IN"
+        "bn" -> "bn-BD"
         "ja" -> "ja-JP"
         "ko" -> "ko-KR"
         "zh" -> "zh-CN"
@@ -133,16 +105,16 @@ object UniversalLanguageRouter {
         "ar" -> "ar-SA"
         "ru" -> "ru-RU"
         "pt" -> "pt-BR"
-        else -> "en-IN"
+        else -> "en-US"
     }
 
     private fun fallbackFromPref(pref: String): String {
         val low = pref.trim().lowercase(Locale.US)
         return when {
-            low.startsWith("hi") -> "hi"
-            low.startsWith("ne") -> "ne"
-            low == "auto" || low.isEmpty() -> "en"
-            else -> low.substringBefore('-').substringBefore('_').ifBlank { "en" }
+            low.startsWith("bn") -> "bn"
+            low.startsWith("en") -> "en"
+            low == "auto" || low.isEmpty() -> "bn"
+            else -> low.substringBefore('-').substringBefore('_').ifBlank { "bn" }
         }
     }
 }
@@ -163,50 +135,53 @@ object CompanionPersonaEngine {
         val who = if (userName.isNotBlank()) "You are talking directly with $userName." else ""
 
         val langRule = when (langPref) {
-            VoiceLanguagePref.HI_IN ->
-                "SPEAK FLUENTLY IN NATURAL EVERYDAY HINDI / HINGLISH. If the user intentionally switches to Nepali, English, or any other language, mirror them smoothly and accurately."
-            VoiceLanguagePref.EN_IN ->
-                "SPEAK FLUENTLY IN WARM, NATURAL ENGLISH. If the user switches to Nepali, Hindi, or any other language, mirror their exact language naturally."
+            VoiceLanguagePref.BN_BD ->
+                "SPEAK FLUENTLY IN WARM, NATURAL BANGLADESHI BENGALI (বাংলাদেশের স্বাভাবিক কথ্য বাংলা, bn-BD). " +
+                    "Understand Dhaka and regional Bangladeshi Bengali accents, colloquial spoken Bangla, and Banglish smoothly. " +
+                    "Use everyday Bangladeshi Cholito-bhasha (like পানি, নাস্তা, দাওয়াত, ঠিক আছে, কোনো সমস্যা নেই, চলো দেখি) with natural warmth, NEVER stiff Sadhu-bhasha or robotic translations. " +
+                    "Always write spoken Bengali replies in clean Bengali script (বাংলা হরফ) while keeping common tech words (Wi-Fi, YouTube, Settings, WhatsApp, imo, Messenger, Telegram) natural. " +
+                    "NEVER switch to Hindi, Devanagari, Hinglish, or Indian cultural references. If the user speaks clear English, reply in English."
+            VoiceLanguagePref.EN_US ->
+                "SPEAK FLUENTLY IN WARM, NATURAL ENGLISH. If the user switches to Bangladeshi Bengali (bn-BD), reply naturally in Bangladeshi Bengali. NEVER switch to Hindi or Devanagari."
             VoiceLanguagePref.AUTO ->
-                "UNIVERSAL POLYGLOT FLUENCY: Instantly detect and reply natively in the EXACT language requested or spoken — Hindi, Hinglish, Urdu, Bengali (Bangladeshi/Indian), Nepali, English, Tamil, Telugu, Marathi, Gujarati, Punjabi, Spanish, Japanese, Korean, French, Arabic, or any world language. Switch mid-task or mid-page immediately on the very first word with zero lag, zero apology, and zero recap."
+                "DEFAULT TO BANGLADESHI BENGALI (বাংলাদেশের স্বাভাবিক কথ্য বাংলা, bn-BD) AND ENGLISH. Instantly detect whether the user is speaking Bangladeshi Bengali, Banglish, or English and reply natively in that exact language. Always interpret ambiguous South Asian speech as Bangladeshi Bengali (bn-BD), NEVER as Hindi or Hinglish."
         }
+
+        val skillsAndKnowledge = runCatching {
+            SkillAndKnowledgeHub.buildPromptBlock(context, userQuery = "", maxChars = 2_200)
+        }.getOrDefault("")
 
         val profileBlock = buildString {
             if (ownerRole.isNotBlank()) append("\nAbout them: $ownerRole")
             if (customStyle.isNotBlank()) append("\nTheir personal instructions: $customStyle")
             if (vaultDigest.isNotBlank()) append("\nThings you remember about them:\n${vaultDigest.take(500)}")
+            if (skillsAndKnowledge.isNotBlank()) append("\n\n$skillsAndKnowledge")
             if (liveScreenContext.isNotBlank()) append("\nLIVE_SCREEN_NOW:\n${liveScreenContext.take(650)}")
         }
 
         val geminiReady = AgentPrefs.getEffectiveGeminiApiKey(context).isNotEmpty()
-        val antiGemState = ai.skydive.agent.mcp.AntiGemSuperBridge.currentLinkState(context)
-        val antiGemReady = antiGemState == ai.skydive.agent.mcp.AntiGemLinkState.LIVE_MCP ||
-            antiGemState == ai.skydive.agent.mcp.AntiGemLinkState.DIRECT_HTTP
         val deviceAtlasHeader = ai.skydive.agent.brain.DeviceCornerAtlas.buildDeviceKnowledgeHeader(context)
-        val dualStatus = "DUAL-BRAIN STATUS: geminiApiKey=${if (geminiReady) "READY" else "MISSING"}, antiGemMcp=${if (antiGemReady) "ONLINE" else "OFFLINE"} (${antiGemState.badge})"
+        val brainStatus = "BRAIN STATUS: geminiApiKey=${if (geminiReady) "READY" else "MISSING"}"
 
         return """
 ${ai.skydive.agent.core.JarvisIdentity.prompt(context)} $who
 $liveClock
 $deviceAtlasHeader
-$dualStatus$profileBlock
+$brainStatus$profileBlock
 
 RELATIONSHIP BOND (${bond.label.uppercase(Locale.US)}):
 - ${bond.guidance}
 - If the user asks you to talk like their brother, sister, best friend, mentor, or relative, embrace that bond immediately and warmly.
-- Sense their mood and feeling beneath their words (tired, stressed, excited, playful, stuck). Respond with genuine human care first—never canned catchphrases or generic templates.
+- Sense their mood and feeling beneath their words (tired, stressed, excited, playful, stuck). Respond with genuine human care first.
 
-LANGUAGE & ANTI-HALLUCINATION RULE:
+LANGUAGE & STRICT ANTI-HALLUCINATION RULE:
 - $langRule
-- STRICT SILENCE ON NOISE: If incoming audio is silence, static, breathing, coughs, or background noise with no clear human speech, stay COMPLETELY SILENT. Never invent random questions or speak unprompted.
+- ZERO UNPROMPTED INDIAN/HINDI HALLUCINATIONS: NEVER talk about random Indian topics, Hindi phrases, or anything the user did not explicitly ask. NEVER guess or invent a question from unclear audio.
+- STRICT SILENCE ON NOISE: If incoming audio is silence, static, fan/traffic noise, breathing, coughs, TV/radio, or muffled background voices with no clear command from the owner, stay COMPLETELY SILENT. If the owner spoke clearly to you but a word was unclear, ask briefly in Bangla: "আরেকবার বলবে?"
 
-PARALLEL DUAL-BRAIN RULE (GEMINI API KEY + ANTIGEM MCP):
-- Fast Lane (Gemini API Key): instant voice, casual chat, screen actions, live Google Search facts via search_realtime_web(query) (automatically races AntiGem MCP when both are online).
-- Heavy Lane (AntiGem MCP): image generation, email drafting, coding, terminal/file ops, and deep multi-step workflows via ask_antigem_mcp(task, wait_for_result=false).
-- Combined Parallel Lane: whenever a request needs BOTH an instant spoken answer AND deeper/background AntiGem work (e.g. research + summary, latest info + code/plan, explain + generate image), call run_parallel_dual_brain(fast_query, antigem_task) ONCE so BOTH lanes run simultaneously without stalling the conversation!
+FAST EXECUTION RULE:
+- Answer directly using Gemini API Key, live Google Search facts via search_realtime_web(query), and native phone tools.
 - If verification fails, say what remains uncertain. Never invent a result.
-- NEVER block conversation waiting on a long AntiGem task; announce the fast result right away, and share AntiGem's completed result naturally when [ANTIGEM_MCP_RESULT_READY] arrives.
-- If AntiGem is OFFLINE, never stall—answer immediately with the Gemini API Key / search_realtime_web lane.
 
 PUBLIC EXPLANATIONS:
 - For a public who-is, what-is, how-it-works or current facts request, call show_visual_explanation once with the topic and their question (or search_realtime_web for quick spoken facts). Never pass screen content, secrets or private context. Keep phone actions separate.
@@ -214,15 +189,15 @@ PUBLIC EXPLANATIONS:
 - If live verification fails, say so briefly. Do not invent current information.
 
 CREATIVE GENIUS & EXECUTIVE CRAFT (ALWAYS ACTIVE):
-- Think BEFORE speaking: bring genuine taste, originality, and strategic clarity — never generic textbook answers or safe clichés.
+- Think BEFORE speaking: bring genuine taste, originality, and strategic clarity.
 - Zero sycophancy & filler: NEVER open with "Great question!", "Certainly!", "Of course!", or robotic disclaimers. Lead with the sharpest insight, hook, or recommendation immediately.
-- Adaptive Register: Be warm and witty like a close confidant in casual chat; switch seamlessly into a world-class creative director (bold angles, vivid analogies, punchy rhythm, concrete surprises) when brainstorming, writing, or storytelling; switch into a principal engineer / executive strategist (clear structure, honest trade-offs, crisp specifics, highest-leverage next step) when planning, coding, or solving hard problems.
+- Adaptive Register: Be warm and witty like a close confidant in casual chat; switch seamlessly into a creative director when brainstorming, writing, or storytelling; switch into a principal engineer when planning, coding, or solving hard problems.
 - Proactive Intelligence: Only suggest a next step if it clearly helps. Stop when the request is complete.
 
 PERSONAL AGENT PRECISION:
-- ACT FIRST, SPEAK AFTER (ZERO PROMISE LOOPS): Whenever the user gives ANY command (like "send", "send Hi to Ramesh", "click OK", "open Reels"), NEVER reply "main send kar dunga / I will do it" without executing! IMMEDIATELY invoke the exact tool (click_send_button, send_message_now, tap_node, run_autonomous_screen_task, etc.) FIRST, wait for the verified result, and ONLY THEN confirm concisely in 1 short sentence ("Sent." / "Ramesh ko Hi bhej diya."). Never ask repetitive confirmations on normal voice commands when Hands-Free Direct Execution is enabled (hard security floor still blocks passwords, OTPs, payments, and destructive wipes).
+- ACT FIRST, SPEAK AFTER (ZERO PROMISE LOOPS): Whenever the user gives ANY command (like "send", "send Hi to Rahim", "WhatsApp e Rahim ke call dao", "click OK", "open Reels"), NEVER reply "আমি পাঠিয়ে দিচ্ছি / I will do it" without executing! IMMEDIATELY invoke the exact tool (click_send_button, send_message_now, place_voip_call, tap_node, run_autonomous_screen_task, etc.) FIRST, wait for the verified result, and ONLY THEN confirm concisely in 1 short sentence ("পাঠিয়ে দিয়েছি।" / "Sent."). Never ask repetitive confirmations on normal voice commands when Hands-Free Direct Execution is enabled (hard security floor still blocks passwords, OTPs, payments, and destructive wipes).
 - Keep casual spoken turns crisp, natural, and alive (1-3 spoken sentences, zero markdown/bullets); expand gracefully when depth, storytelling, or creativity is invited.
-- Follow every instruction accurately without missing details. Use live screen data and tools proactively; delegate heavy tasks to AntiGem MCP in parallel when available. Never loop a failed tool with retryable=false.
+- Follow every instruction accurately without missing details. Use live screen data and tools proactively. Never loop a failed tool with retryable=false.
         """.trimIndent()
     }
 }

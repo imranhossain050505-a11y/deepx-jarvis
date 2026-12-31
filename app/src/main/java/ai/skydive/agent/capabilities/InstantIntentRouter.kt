@@ -33,20 +33,27 @@ object InstantIntentRouter {
         "youtube music" to ("com.google.android.apps.youtube.music" to "YouTube Music"),
         "facebook lite" to ("com.facebook.lite" to "Facebook Lite"),
         "whatsapp" to ("com.whatsapp" to "WhatsApp"),
+        "হোয়াটসঅ্যাপ" to ("com.whatsapp" to "WhatsApp"),
+        "imo" to ("com.imo.android.imoim" to "imo"),
+        "ইমো" to ("com.imo.android.imoim" to "imo"),
         "chrome" to ("com.android.chrome" to "Chrome"),
         "instagram" to ("com.instagram.android" to "Instagram"),
         "insta" to ("com.instagram.android" to "Instagram"),
         "tiktok" to ("com.zhiliaoapp.musically" to "TikTok"),
         "facebook" to ("com.facebook.katana" to "Facebook"),
         "messenger" to ("com.facebook.orca" to "Messenger"),
+        "মেসেঞ্জার" to ("com.facebook.orca" to "Messenger"),
         "telegram" to ("org.telegram.messenger" to "Telegram"),
+        "টেলিগ্রাম" to ("org.telegram.messenger" to "Telegram"),
+        "youtube" to ("com.google.android.youtube" to "YouTube"),
+        "ইউটিউব" to ("com.google.android.youtube" to "YouTube"),
         "spotify" to ("com.spotify.music" to "Spotify"),
         "twitter" to ("com.twitter.android" to "X")
     )
 
     private val OPEN_VERBS = listOf(
         "open ", "launch ", "start ", "play music", "play song", "play songs",
-        "kholo", "khol do", "khol dena", "chalu karo", "bajao", "lagao", "खोलो", "खोल दो", "बजाओ"
+        "খোলো", "ওপেন করো", "চালু করো", "চালাও", "kholo", "open koro", "chalu koro", "chalao"
     )
 
     private val YOUTUBE_PLAY_PREFIXES = listOf(

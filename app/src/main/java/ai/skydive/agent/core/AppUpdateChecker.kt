@@ -28,8 +28,24 @@ data class AppUpdateInfo(
  */
 object AppUpdateChecker {
 
-    const val RELEASES_API_URL = "https://api.github.com/repos/Dipeshkrydv/deepx-jarvis-releases/releases/latest"
-    const val RELEASES_PAGE_URL = "https://github.com/Dipeshkrydv/deepx-jarvis-releases/releases/latest"
+    private val VALID_REPO_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+    fun configuredRepo(overrideRepo: String = BuildConfig.UPDATE_REPO): String {
+        val clean = overrideRepo.trim().removePrefix("https://github.com/").removeSuffix(".git").trim('/')
+        return if (VALID_REPO_REGEX.matches(clean)) clean else ""
+    }
+
+    fun releasesApiUrl(repo: String = configuredRepo()): String =
+        if (repo.isNotEmpty()) "https://api.github.com/repos/$repo/releases/latest" else ""
+
+    fun releasesPageUrl(repo: String = configuredRepo()): String =
+        if (repo.isNotEmpty()) "https://github.com/$repo/releases/latest" else ""
+
+    val RELEASES_API_URL: String
+        get() = releasesApiUrl()
+
+    val RELEASES_PAGE_URL: String
+        get() = releasesPageUrl()
 
     private const val PREFS_NAME = "deepx_app_updates"
     private const val KEY_LAST_CHECK_MS = "last_check_ms"
@@ -144,8 +160,11 @@ object AppUpdateChecker {
             return getCachedUpdate(context, includeDismissed = false)
         }
 
+        val apiUrl = releasesApiUrl()
+        if (apiUrl.isEmpty()) return null
+
         val fetched = runCatching {
-            val conn = (URL(RELEASES_API_URL).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 5_000
                 readTimeout = 5_000
@@ -182,7 +201,9 @@ object AppUpdateChecker {
     }
 
     fun openDownload(context: Context, update: AppUpdateInfo? = null): Boolean {
-        val targetUrl = update?.downloadUrl?.takeIf { it.startsWith("https://") } ?: RELEASES_PAGE_URL
+        val targetUrl = update?.downloadUrl?.takeIf { it.startsWith("https://") }
+            ?: RELEASES_PAGE_URL.takeIf { it.startsWith("https://") }
+            ?: return false
         return runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))

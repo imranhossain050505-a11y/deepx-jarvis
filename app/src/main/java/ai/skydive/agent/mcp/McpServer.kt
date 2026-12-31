@@ -23,8 +23,12 @@ import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -132,6 +136,20 @@ class McpServer(
     private val workerSeq = AtomicInteger(0)
     private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val activeSessions = ConcurrentHashMap<String, Long>()
+    private val oauthRandom = SecureRandom()
+    private data class OAuthClientRecord(val clientId: String, val clientName: String, val redirectUris: List<String>)
+    private data class OAuthCodeRecord(
+        val code: String,
+        val clientId: String,
+        val redirectUri: String,
+        val codeChallenge: String,
+        val scope: String,
+        val expiresAtMs: Long
+    )
+    private data class OAuthTokenRecord(val tokenBytes: ByteArray, val scope: String, val expiresAtMs: Long)
+    private val oauthClients = ConcurrentHashMap<String, OAuthClientRecord>()
+    private val oauthCodes = ConcurrentHashMap<String, OAuthCodeRecord>()
+    private val oauthAccessTokens = ConcurrentHashMap<String, OAuthTokenRecord>()
     // JSON-RPC numeric 7 and string "7" are distinct requests, even in one session.
     private data class RequestKey(val session: String?, val id: JsonElement)
     private val activeRequestThreads = ConcurrentHashMap<RequestKey, Thread>()
@@ -246,6 +264,9 @@ class McpServer(
         workerPool = null
         activeSessions.clear()
         activeRequestThreads.clear()
+        oauthClients.clear()
+        oauthCodes.clear()
+        oauthAccessTokens.clear()
         acceptThread?.interrupt()
         acceptThread = null
         onLog("Connection stopped")
@@ -296,7 +317,7 @@ class McpServer(
                 val keepAlive = clientAllowsKeepAlive && running.get() && handledRequests < MAX_KEEP_ALIVE_REQUESTS
 
                 val origin = request.headers["origin"]
-                if (!isAllowedLocalOrigin(origin)) {
+                if (!isAllowedLocalOrigin(origin, request.headers)) {
                     writeJsonResponse(
                         output = output,
                         statusCode = 403,
@@ -314,20 +335,28 @@ class McpServer(
                     continue
                 }
 
+                val path = request.path.substringBefore('?')
+                if (handleOAuthEndpointIfMatched(request, path, output, origin, keepAlive, startedNs)) {
+                    if (!keepAlive) break
+                    continue
+                }
+
                 if (!isAuthorized(request.headers)) {
+                    val publicOrigin = resolvePublicOrigin(request.headers)
                     writeJsonResponse(
                         output = output,
                         statusCode = 401,
                         statusText = "Unauthorized",
                         body = """{"error":"Invalid or missing Authorization Bearer token"}""",
                         keepAlive = false,
-                        extraHeaders = mapOf("WWW-Authenticate" to "Bearer realm=\"skydive-phone\""),
+                        extraHeaders = mapOf(
+                            "WWW-Authenticate" to """Bearer realm="skydive-phone", resource_metadata="$publicOrigin/.well-known/oauth-protected-resource""""
+                        ),
                         latencyMs = elapsedMs(startedNs)
                     )
                     break
                 }
 
-                val path = request.path.substringBefore('?')
                 if (path == "/health" && request.method.equals("GET", ignoreCase = true)) {
                     writeJsonResponse(
                         output = output,
@@ -591,7 +620,11 @@ class McpServer(
                     return RpcOutcome(jsonRpcError(effectiveId, -32600, "Request id already in use"), incomingSessionId)
                 }
                 val callResult = try {
-                    if (toolName in setOf("send_sms", "whatsapp_message", "call_contact")) backend.call(toolName, JsonObject(args - "confirmed" - "user_confirmed" - "approval_token")) else backend.call(toolName, args)
+                    if (toolName in setOf("send_sms", "whatsapp_message", "call_contact", "delete_file", "copy_file", "move_file", "rename_file")) {
+                        backend.call(toolName, JsonObject(args - "confirmed" - "user_confirmed" - "approval_token"))
+                    } else {
+                        backend.call(toolName, args)
+                    }
                 } catch (e: ToolError) {
                     McpToolCallResult(
                         payload = buildJsonObject {
@@ -777,18 +810,378 @@ class McpServer(
         } ?: return false
 
         val providedBytes = providedToken.toByteArray(StandardCharsets.UTF_8)
-        return MessageDigest.isEqual(expectedTokenBytes, providedBytes)
+        if (MessageDigest.isEqual(expectedTokenBytes, providedBytes)) return true
+
+        val now = System.currentTimeMillis()
+        val oauthRec = oauthAccessTokens[providedToken]
+        if (oauthRec != null) {
+            if (oauthRec.expiresAtMs > now && MessageDigest.isEqual(oauthRec.tokenBytes, providedBytes)) {
+                return true
+            }
+            oauthAccessTokens.remove(providedToken)
+        }
+        return false
     }
 
-    private fun isAllowedLocalOrigin(origin: String?): Boolean {
+    private fun isAllowedLocalOrigin(origin: String?, headers: Map<String, String> = emptyMap()): Boolean {
         if (origin.isNullOrBlank()) return true
         return runCatching {
             val uri = URI(origin.trim())
-            val scheme = uri.scheme?.lowercase(Locale.US)
-            val host = uri.host?.lowercase(Locale.US)
-            (scheme == "http" || scheme == "https") &&
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return@runCatching false
+            val host = uri.host?.lowercase(Locale.US) ?: return@runCatching false
+            val isLocal = (scheme == "http" || scheme == "https") &&
                 (host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]")
+            val isTrustedMuseOrigin = scheme == "https" && (
+                host == "muse.ai" || host.endsWith(".muse.ai") ||
+                    host == "meta.ai" || host.endsWith(".meta.ai") ||
+                    host == "claude.ai" || host.endsWith(".claude.ai") ||
+                    host == "chatgpt.com" || host.endsWith(".chatgpt.com")
+                )
+            val isSamePublicOrigin = if (scheme == "https" && headers.isNotEmpty()) {
+                val pubUri = runCatching { URI(resolvePublicOrigin(headers)) }.getOrNull()
+                val pubHost = pubUri?.host?.lowercase(Locale.US)
+                val pubPort = pubUri?.port?.takeIf { it > 0 && it != 443 } ?: -1
+                val origPort = uri.port.takeIf { it > 0 && it != 443 } ?: -1
+                pubHost != null && host == pubHost && origPort == pubPort
+            } else {
+                false
+            }
+            isLocal || isTrustedMuseOrigin || isSamePublicOrigin
         }.getOrDefault(false)
+    }
+
+    private fun resolvePublicOrigin(headers: Map<String, String>): String {
+        val rawHost = (headers["x-forwarded-host"] ?: headers["host"])?.trim()?.substringBefore(',')?.trim().orEmpty()
+        val safeHost = rawHost.takeIf { it.isNotEmpty() && it.matches(Regex("^[A-Za-z0-9._:\\[\\]-]{1,253}$")) }
+            ?: "$LOOPBACK_IP:$port"
+        val forwardedProto = headers["x-forwarded-proto"]?.trim()?.substringBefore(',')?.trim()?.lowercase(Locale.US)
+        val isLocalHost = safeHost.startsWith("127.0.0.1") || safeHost.startsWith("localhost") || safeHost.startsWith("[::1]")
+        val scheme = when {
+            forwardedProto == "https" -> "https"
+            forwardedProto == "http" && isLocalHost -> "http"
+            !isLocalHost -> "https"
+            else -> "http"
+        }
+        return "$scheme://$safeHost"
+    }
+
+    private fun isSafeRedirectUri(rawUri: String): Boolean = runCatching {
+        val uri = URI(rawUri.trim())
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return@runCatching false
+        val host = uri.host?.lowercase(Locale.US) ?: return@runCatching false
+        when (scheme) {
+            "https" -> host.isNotBlank()
+            "http" -> host == "127.0.0.1" || host == "localhost" || host == "::1"
+            else -> false
+        }
+    }.getOrDefault(false)
+
+    private fun generateRandomHex(bytes: Int): String {
+        val buf = ByteArray(bytes)
+        oauthRandom.nextBytes(buf)
+        val hex = "0123456789abcdef"
+        val sb = StringBuilder(bytes * 2)
+        for (b in buf) {
+            val v = b.toInt() and 0xFF
+            sb.append(hex[v ushr 4]).append(hex[v and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    private fun parseQueryOrForm(raw: String): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        for (pair in raw.split('&')) {
+            if (pair.isBlank()) continue
+            val idx = pair.indexOf('=')
+            val k = if (idx >= 0) pair.substring(0, idx) else pair
+            val v = if (idx >= 0) pair.substring(idx + 1) else ""
+            val dk = runCatching { URLDecoder.decode(k, StandardCharsets.UTF_8.name()) }.getOrDefault(k)
+            val dv = runCatching { URLDecoder.decode(v, StandardCharsets.UTF_8.name()) }.getOrDefault(v)
+            if (dk.isNotEmpty()) map[dk] = dv
+        }
+        return map
+    }
+
+    private fun verifyPkceS256(codeVerifier: String, expectedChallenge: String): Boolean {
+        if (codeVerifier.length !in 43..128 || expectedChallenge.isBlank()) return false
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(codeVerifier.toByteArray(StandardCharsets.US_ASCII))
+        val computed = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        return MessageDigest.isEqual(
+            computed.toByteArray(StandardCharsets.US_ASCII),
+            expectedChallenge.toByteArray(StandardCharsets.US_ASCII)
+        )
+    }
+
+    private fun htmlEscape(s: String): String = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
+    /**
+     * Implements RFC 9728 + OAuth 2.1 + PKCE S256 + RFC 7591 dynamic client registration
+     * so Meta Muse (`https://muse.ai/` Custom Connectors) can connect securely to DeepX-Jarvis.
+     * Authorization always requires the device's Pairing Token (`expectedToken`).
+     */
+    private fun handleOAuthEndpointIfMatched(
+        request: HttpRequest,
+        path: String,
+        output: OutputStream,
+        origin: String?,
+        keepAlive: Boolean,
+        startedNs: Long
+    ): Boolean {
+        val publicOrigin = resolvePublicOrigin(request.headers)
+
+        if ((path == "/.well-known/oauth-protected-resource" || path == "/.well-known/oauth-protected-resource/mcp") &&
+            request.method.equals("GET", ignoreCase = true)
+        ) {
+            val payload = buildJsonObject {
+                put("resource", "$publicOrigin/mcp")
+                put("authorization_servers", buildJsonArray { add(JsonPrimitive(publicOrigin)) })
+                put("bearer_methods_supported", buildJsonArray { add(JsonPrimitive("header")) })
+                put("scopes_supported", buildJsonArray {
+                    add(JsonPrimitive("mcp:read"))
+                    add(JsonPrimitive("mcp:write"))
+                })
+            }.toString()
+            writeJsonResponse(output, 200, "OK", payload, keepAlive = keepAlive, origin = origin, latencyMs = elapsedMs(startedNs))
+            return true
+        }
+
+        if ((path == "/.well-known/oauth-authorization-server" ||
+                path == "/.well-known/oauth-authorization-server/mcp" ||
+                path == "/.well-known/openid-configuration") &&
+            request.method.equals("GET", ignoreCase = true)
+        ) {
+            val payload = buildJsonObject {
+                put("issuer", publicOrigin)
+                put("authorization_endpoint", "$publicOrigin/oauth/authorize")
+                put("token_endpoint", "$publicOrigin/oauth/token")
+                put("registration_endpoint", "$publicOrigin/oauth/register")
+                put("response_types_supported", buildJsonArray { add(JsonPrimitive("code")) })
+                put("grant_types_supported", buildJsonArray { add(JsonPrimitive("authorization_code")) })
+                put("code_challenge_methods_supported", buildJsonArray { add(JsonPrimitive("S256")) })
+                put("token_endpoint_auth_methods_supported", buildJsonArray { add(JsonPrimitive("none")) })
+                put("scopes_supported", buildJsonArray {
+                    add(JsonPrimitive("mcp:read"))
+                    add(JsonPrimitive("mcp:write"))
+                })
+            }.toString()
+            writeJsonResponse(output, 200, "OK", payload, keepAlive = keepAlive, origin = origin, latencyMs = elapsedMs(startedNs))
+            return true
+        }
+
+        if (path == "/oauth/register" && request.method.equals("POST", ignoreCase = true)) {
+            val bodyObj = runCatching { json.parseToJsonElement(request.body) as? JsonObject }.getOrNull()
+            val clientName = bodyObj?.get("client_name")?.jsonPrimitive?.contentOrNull?.trim()?.take(80)
+                ?.ifBlank { "Muse Custom Connector" } ?: "Muse Custom Connector"
+            val redirectUris = (bodyObj?.get("redirect_uris") as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { u -> isSafeRedirectUri(u) } }
+                .orEmpty()
+            if (oauthClients.size >= 64) oauthClients.clear()
+            val clientId = "muse_cli_${generateRandomHex(12)}"
+            oauthClients[clientId] = OAuthClientRecord(clientId, clientName, redirectUris)
+            val payload = buildJsonObject {
+                put("client_id", clientId)
+                put("client_name", clientName)
+                put("token_endpoint_auth_method", "none")
+                put("grant_types", buildJsonArray { add(JsonPrimitive("authorization_code")) })
+                put("response_types", buildJsonArray { add(JsonPrimitive("code")) })
+                put("redirect_uris", buildJsonArray { redirectUris.forEach { add(JsonPrimitive(it)) } })
+            }.toString()
+            writeJsonResponse(output, 201, "Created", payload, keepAlive = keepAlive, origin = origin, latencyMs = elapsedMs(startedNs))
+            return true
+        }
+
+        if (path == "/oauth/authorize" && request.method.equals("GET", ignoreCase = true)) {
+            val query = parseQueryOrForm(request.path.substringAfter('?', ""))
+            val clientId = query["client_id"].orEmpty().trim()
+            val redirectUri = query["redirect_uri"].orEmpty().trim()
+            val state = query["state"].orEmpty().trim()
+            val codeChallenge = query["code_challenge"].orEmpty().trim()
+            val codeChallengeMethod = query["code_challenge_method"].orEmpty().trim()
+            val scope = query["scope"].orEmpty().trim().ifBlank { "mcp:read mcp:write" }
+
+            if (clientId.isBlank() || !isSafeRedirectUri(redirectUri) || codeChallenge.isBlank() ||
+                !codeChallengeMethod.equals("S256", ignoreCase = true)
+            ) {
+                writeJsonResponse(
+                    output, 400, "Bad Request",
+                    """{"error":"invalid_request","error_description":"Missing valid client_id, HTTPS redirect_uri, or PKCE S256 code_challenge"}""",
+                    keepAlive = false, origin = origin, latencyMs = elapsedMs(startedNs)
+                )
+                return true
+            }
+
+            val html = """<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Authorize DeepX-Jarvis MCP</title>
+<style>body{font-family:system-ui,sans-serif;background:#0b1020;color:#eef2ff;padding:24px;max-width:440px;margin:auto}
+.card{background:#141b33;border:1px solid #2b3866;border-radius:16px;padding:20px}
+input,button{width:100%;padding:12px;border-radius:10px;border:1px solid #394a85;box-sizing:border-box;margin-top:10px;font-size:15px}
+input{background:#0b1020;color:#fff}button{background:#4f8cff;color:#fff;font-weight:600;border:none;cursor:pointer}</style></head>
+<body><div class="card"><h2>Authorize Muse.ai Connector</h2>
+<p>Enter your <b>DeepX-Jarvis Pairing Token</b> (from Settings &rarr; MCP) to allow <code>${htmlEscape(clientId)}</code> to access your phone MCP tools.</p>
+<form method="POST" action="/oauth/authorize">
+<input type="hidden" name="client_id" value="${htmlEscape(clientId)}">
+<input type="hidden" name="redirect_uri" value="${htmlEscape(redirectUri)}">
+<input type="hidden" name="state" value="${htmlEscape(state)}">
+<input type="hidden" name="code_challenge" value="${htmlEscape(codeChallenge)}">
+<input type="hidden" name="scope" value="${htmlEscape(scope)}">
+<input type="password" name="pairing_token" placeholder="sk_..." required autofocus>
+<button type="submit">Approve Connector</button></form></div></body></html>"""
+            writeRawResponse(
+                output = output,
+                statusCode = 200,
+                statusText = "OK",
+                body = html,
+                includeJsonContentType = false,
+                keepAlive = false,
+                origin = origin,
+                extraHeaders = mapOf(
+                    "Content-Type" to "text/html; charset=utf-8",
+                    "Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*"
+                ),
+                latencyMs = elapsedMs(startedNs)
+            )
+            return true
+        }
+
+        if (path == "/oauth/authorize" && request.method.equals("POST", ignoreCase = true)) {
+            val params = if (request.headers["content-type"]?.contains("application/json", ignoreCase = true) == true) {
+                val obj = runCatching { json.parseToJsonElement(request.body) as? JsonObject }.getOrNull()
+                obj?.mapValues { it.value.jsonPrimitive.contentOrNull.orEmpty() }.orEmpty()
+            } else {
+                parseQueryOrForm(request.body)
+            }
+            val clientId = params["client_id"].orEmpty().trim()
+            val redirectUri = params["redirect_uri"].orEmpty().trim()
+            val state = params["state"].orEmpty().trim()
+            val codeChallenge = params["code_challenge"].orEmpty().trim()
+            val scope = params["scope"].orEmpty().trim().ifBlank { "mcp:read mcp:write" }
+            val pairingToken = params["pairing_token"].orEmpty().trim()
+
+            if (clientId.isBlank() || !isSafeRedirectUri(redirectUri) || codeChallenge.isBlank()) {
+                writeJsonResponse(
+                    output, 400, "Bad Request",
+                    """{"error":"invalid_request"}""",
+                    keepAlive = false, origin = origin, latencyMs = elapsedMs(startedNs)
+                )
+                return true
+            }
+            val registered = oauthClients[clientId]
+            if (registered != null && registered.redirectUris.isNotEmpty() && redirectUri !in registered.redirectUris) {
+                writeJsonResponse(
+                    output, 400, "Bad Request",
+                    """{"error":"invalid_redirect_uri"}""",
+                    keepAlive = false, origin = origin, latencyMs = elapsedMs(startedNs)
+                )
+                return true
+            }
+            if (!MessageDigest.isEqual(expectedTokenBytes, pairingToken.toByteArray(StandardCharsets.UTF_8))) {
+                writeJsonResponse(
+                    output, 403, "Forbidden",
+                    """{"error":"access_denied","error_description":"Invalid DeepX-Jarvis Pairing Token"}""",
+                    keepAlive = false, origin = origin, latencyMs = elapsedMs(startedNs)
+                )
+                return true
+            }
+
+            val code = "sk_code_${generateRandomHex(20)}"
+            val now = System.currentTimeMillis()
+            oauthCodes.entries.removeIf { it.value.expiresAtMs <= now }
+            oauthCodes[code] = OAuthCodeRecord(
+                code = code,
+                clientId = clientId,
+                redirectUri = redirectUri,
+                codeChallenge = codeChallenge,
+                scope = scope,
+                expiresAtMs = now + 120_000L
+            )
+
+            val sep = if (redirectUri.contains('?')) "&" else "?"
+            val encCode = URLEncoder.encode(code, StandardCharsets.UTF_8.name())
+            val location = buildString {
+                append(redirectUri).append(sep).append("code=").append(encCode)
+                if (state.isNotEmpty()) {
+                    append("&state=").append(URLEncoder.encode(state, StandardCharsets.UTF_8.name()))
+                }
+            }
+            writeRawResponse(
+                output = output,
+                statusCode = 302,
+                statusText = "Found",
+                body = "",
+                includeJsonContentType = false,
+                keepAlive = false,
+                origin = origin,
+                extraHeaders = mapOf("Location" to location),
+                latencyMs = elapsedMs(startedNs)
+            )
+            return true
+        }
+
+        if (path == "/oauth/token" && request.method.equals("POST", ignoreCase = true)) {
+            val params = if (request.headers["content-type"]?.contains("application/json", ignoreCase = true) == true) {
+                val obj = runCatching { json.parseToJsonElement(request.body) as? JsonObject }.getOrNull()
+                obj?.mapValues { it.value.jsonPrimitive.contentOrNull.orEmpty() }.orEmpty()
+            } else {
+                parseQueryOrForm(request.body)
+            }
+            val grantType = params["grant_type"].orEmpty().trim()
+            val code = params["code"].orEmpty().trim()
+            val clientId = params["client_id"].orEmpty().trim()
+            val redirectUri = params["redirect_uri"].orEmpty().trim()
+            val codeVerifier = params["code_verifier"].orEmpty().trim()
+
+            if (grantType != "authorization_code" || code.isBlank() || codeVerifier.isBlank()) {
+                writeJsonResponse(
+                    output, 400, "Bad Request",
+                    """{"error":"invalid_request"}""",
+                    keepAlive = false, origin = origin, latencyMs = elapsedMs(startedNs)
+                )
+                return true
+            }
+
+            // Single-use authorization code consumption
+            val rec = oauthCodes.remove(code)
+            val now = System.currentTimeMillis()
+            if (rec == null || rec.expiresAtMs <= now ||
+                (clientId.isNotEmpty() && rec.clientId != clientId) ||
+                (redirectUri.isNotEmpty() && rec.redirectUri != redirectUri) ||
+                !verifyPkceS256(codeVerifier, rec.codeChallenge)
+            ) {
+                writeJsonResponse(
+                    output, 400, "Bad Request",
+                    """{"error":"invalid_grant","error_description":"Expired, reused, or invalid authorization code / PKCE verifier"}""",
+                    keepAlive = false, origin = origin, latencyMs = elapsedMs(startedNs)
+                )
+                return true
+            }
+
+            val accessToken = "sk_oauth_${generateRandomHex(24)}"
+            val ttlSeconds = 86_400L
+            oauthAccessTokens.entries.removeIf { it.value.expiresAtMs <= now }
+            oauthAccessTokens[accessToken] = OAuthTokenRecord(
+                tokenBytes = accessToken.toByteArray(StandardCharsets.UTF_8),
+                scope = rec.scope,
+                expiresAtMs = now + ttlSeconds * 1000L
+            )
+            onLog("OAuth connector authorized (${rec.clientId})")
+            val payload = buildJsonObject {
+                put("access_token", accessToken)
+                put("token_type", "Bearer")
+                put("expires_in", ttlSeconds)
+                put("scope", rec.scope)
+            }.toString()
+            writeJsonResponse(output, 200, "OK", payload, keepAlive = false, origin = origin, latencyMs = elapsedMs(startedNs))
+            return true
+        }
+
+        return false
     }
 
     private data class HttpRequest(

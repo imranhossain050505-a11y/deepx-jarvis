@@ -1445,17 +1445,17 @@ class McpBackendVerificationTest {
         ai.skydive.agent.core.AgentPrefs.setLocalTtsUrl(ctx, "")
         ai.skydive.agent.core.AgentPrefs.setActiveVoiceProvider(ctx, "auto")
 
-        // 6. Contact & Creator Channels (built-in YouTube @Dipeshkyd + WhatsApp Channel defaults) round-trip
-        assertEquals("https://www.youtube.com/@Dipeshkyd", ai.skydive.agent.core.AgentPrefs.getYouTubeChannelUrl(ctx))
-        assertEquals("https://whatsapp.com/channel/0029VbDfNJMBFLgTu35hw72h", ai.skydive.agent.core.AgentPrefs.getWhatsAppChannelUrl(ctx))
+        // 6. Contact & Creator Channels (built-in YouTube @imranthestylishking + Telegram @imi114 defaults) round-trip
+        assertEquals(ai.skydive.agent.core.AgentPrefs.DEFAULT_YOUTUBE_CHANNEL_URL, ai.skydive.agent.core.AgentPrefs.getYouTubeChannelUrl(ctx))
+        assertEquals(ai.skydive.agent.core.AgentPrefs.DEFAULT_TELEGRAM_CHANNEL_URL, ai.skydive.agent.core.AgentPrefs.getTelegramChannelUrl(ctx))
         ai.skydive.agent.core.AgentPrefs.setYouTubeChannelUrl(ctx, "https://youtube.com/@example")
-        ai.skydive.agent.core.AgentPrefs.setWhatsAppChannelUrl(ctx, "https://whatsapp.com/channel/example")
+        ai.skydive.agent.core.AgentPrefs.setTelegramChannelUrl(ctx, "https://t.me/example")
         assertEquals("https://youtube.com/@example", ai.skydive.agent.core.AgentPrefs.getYouTubeChannelUrl(ctx))
-        assertEquals("https://whatsapp.com/channel/example", ai.skydive.agent.core.AgentPrefs.getWhatsAppChannelUrl(ctx))
+        assertEquals("https://t.me/example", ai.skydive.agent.core.AgentPrefs.getTelegramChannelUrl(ctx))
         ai.skydive.agent.core.AgentPrefs.setYouTubeChannelUrl(ctx, "")
-        ai.skydive.agent.core.AgentPrefs.setWhatsAppChannelUrl(ctx, "")
-        assertEquals("https://www.youtube.com/@Dipeshkyd", ai.skydive.agent.core.AgentPrefs.getYouTubeChannelUrl(ctx))
-        assertEquals("https://whatsapp.com/channel/0029VbDfNJMBFLgTu35hw72h", ai.skydive.agent.core.AgentPrefs.getWhatsAppChannelUrl(ctx))
+        ai.skydive.agent.core.AgentPrefs.setTelegramChannelUrl(ctx, "")
+        assertEquals(ai.skydive.agent.core.AgentPrefs.DEFAULT_YOUTUBE_CHANNEL_URL, ai.skydive.agent.core.AgentPrefs.getYouTubeChannelUrl(ctx))
+        assertEquals(ai.skydive.agent.core.AgentPrefs.DEFAULT_TELEGRAM_CHANNEL_URL, ai.skydive.agent.core.AgentPrefs.getTelegramChannelUrl(ctx))
     }
 
     @Test

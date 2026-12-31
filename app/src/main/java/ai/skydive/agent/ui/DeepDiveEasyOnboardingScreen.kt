@@ -93,7 +93,7 @@ fun DeepDiveEasyOnboardingScreen(
         val kind = SmartVoiceKeyHub.detectProvider(cleaned)
         if (kind == DetectedKeyKind.UNKNOWN) {
             keyIsError = true
-            keyStatus = "Paste a free Google AI Studio key (AIza… / AQ.…) or Cartesia key (sk_car_…)."
+            keyStatus = "Paste a Google AI Studio key (AIza... / AQ....) or Cartesia key (sk_car_...)."
             return
         }
         lastCheckedKey = cleaned
@@ -189,7 +189,7 @@ fun DeepDiveEasyOnboardingScreen(
                                 AgentPrefs.setUserName(context, it)
                             },
                             label = { Text("What should I call you? (optional)") },
-                            placeholder = { Text("e.g. Dipesh, Priya, Alex") },
+                            placeholder = { Text("e.g. Imran, Rahim, Alex") },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -253,8 +253,8 @@ fun DeepDiveEasyOnboardingScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (micGranted) "You can talk in Nepali, Hindi, English, or any language."
-                                else "1-tap normal permission — zero restricted settings needed.",
+                                text = if (micGranted) "You can talk naturally in Bangladeshi Bengali (বাংলা) or English."
+                                else "1-tap normal permission, zero restricted settings needed.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -297,8 +297,8 @@ fun DeepDiveEasyOnboardingScreen(
                         OutlinedTextField(
                             value = keyInput,
                             onValueChange = { keyInput = it },
-                            label = { Text("Paste Google AI Studio or Cartesia key") },
-                            placeholder = { Text("AIza… / AQ.… / sk_car_…") },
+                            label = { Text("Paste Gemini or Cartesia key") },
+                            placeholder = { Text("AIza... / AQ.... / sk_car_...") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
@@ -344,7 +344,7 @@ fun DeepDiveEasyOnboardingScreen(
                                     text = "Get Gemini key",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }

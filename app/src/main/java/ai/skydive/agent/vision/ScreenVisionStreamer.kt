@@ -189,14 +189,25 @@ class ScreenVisionStreamer(
             rawBitmap.copyPixelsFromBuffer(buffer)
 
             // Crop out row-stride padding so Gemini never sees distorted right-edge bands
-            val finalBmp = if (paddedWidth > screenWidth) {
+            val cropped = if (paddedWidth > screenWidth) {
                 croppedBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, screenWidth, screenHeight)
                 croppedBitmap
             } else {
                 rawBitmap
             }
+            val secureRects = runCatching {
+                SkydiveAccessibilityService.instance?.collectCurrentSecureBounds().orEmpty()
+            }.getOrDefault(emptyList())
+            val finalBmp = if (secureRects.isNotEmpty()) {
+                ai.skydive.agent.security.SafetyFloorAndTaintGuard.maskSecureRegionsOnBitmap(cropped, secureRects)
+            } else {
+                cropped
+            }
             val out = ByteArrayOutputStream(32 * 1024)
             finalBmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(35, 90), out)
+            if (finalBmp !== cropped && finalBmp !== rawBitmap) {
+                runCatching { finalBmp.recycle() }
+            }
             out.toByteArray()
         } catch (_: Throwable) {
             null

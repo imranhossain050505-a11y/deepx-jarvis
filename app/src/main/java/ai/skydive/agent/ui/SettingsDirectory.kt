@@ -21,19 +21,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 internal enum class PrefPage(val group:String, val title:String, val hint:String, val icon:ImageVector, val tags:String="") {
-    GUIDE("Help","Quick guide","Try a voice command or check access.",Icons.Rounded.HelpOutline,"reels auto scroll notifications phone screen messages permissions"),
-    MCP("Connections","AntiGem MCP","Let AntiGem help with research, coding and images.",Icons.Rounded.Devices,"pc mac computer listener server port connect pairing laptop"),
-    AI("Voice & AI","Online AI","Connect your API key and choose a voice.",Icons.Rounded.AutoAwesome,"api key google studio groq openrouter"),
+    GUIDE("Help","Quick guide","Try a voice command or check access.",Icons.Rounded.HelpOutline,"reels auto scroll notifications phone screen messages permissions facebook"),
+    AI("Voice & AI","Online AI","Connect Google AI Studio (Gemini) for live Bangla & English voice.",Icons.Rounded.AutoAwesome,"google studio gemini api key voice"),
     OFFLINE("Voice & AI","On-device AI","Download a model for offline conversations.",Icons.Rounded.CloudDownload,"qwen gemma speed cpu gpu ollama"),
-    PHONE("Phone & privacy","Phone controls","Choose what Deepx can tap, read or do in other apps.",Icons.Rounded.TouchApp,"automation studio whatsapp messages notifications reply reels scroll ads routines macros floating visual robot"),
-    ACCESS("Phone & privacy","Permissions",if (ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL) "Screen Control, Overlay, Microphone & Notifications." else "Microphone & Notifications.",Icons.Rounded.Lock,"microphone accessibility screen control notifications overlay privacy permissions update स्क्रीन अनुमति"),
+    PHONE("Phone & privacy","Phone controls","Choose what Deepx can tap, read or do in other apps.",Icons.Rounded.TouchApp,"automation studio facebook post react write publish whatsapp messages notifications reply reels scroll ads routines macros floating visual robot"),
+    ACCESS("Phone & privacy","Permissions",if (ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL) "Screen Control, Overlay, Microphone & Notifications." else "Microphone & Notifications.",Icons.Rounded.Lock,"microphone accessibility screen control notifications overlay privacy permissions update"),
     TASKS("Personal","History","Review recent requests and phone actions.",Icons.Rounded.History,"logs history pause actions"),
-    VOICE("Voice & AI","Voice","Choose how Deepx sounds and speaks.",Icons.Rounded.Mic,"hindi english deepx jarvis robot friendly"),
+    VOICE("Voice & AI","Voice & Network","Bangla voice, Owner Voice Lock, noise filter & low-data mode.",Icons.Rounded.Mic,"bangla bengali english voice lock voiceprint noise guard filter low network data smooth deepx jarvis"),
     PROFILE("Personalize","About you","Tell Deepx what to call you and how you prefer answers.",Icons.Rounded.Person,"name instructions profile"),
     MEMORY("Personalize","Memory","Review saved details or turn off memory and chat history.",Icons.Rounded.Psychology,"remember forget delete"),
     LOOK("Personalize","Appearance","Change the theme, colors and font.",Icons.Rounded.Palette,"light dark mode colour"),
     LOCAL("More","Custom voice server","Optional. Use your own speech server instead of a hosted voice.",Icons.Rounded.Dns,"kokoro piper tts chatterbox"),
-    CONTACT("Personal","Contacts","Save important numbers and find creator channels.",Icons.Rounded.Forum,"youtube whatsapp deep x dipeshkyd follow subscribe mom family contact call")
+    CONTACT("Personal","Contacts","Save important numbers, Telegram channel & YouTube.",Icons.Rounded.Forum,"youtube telegram imranthestylishking imi114 join subscribe mom family contact call")
     ;
 
 }
@@ -42,8 +41,8 @@ internal fun mcpLabel(running:Boolean, listening:Boolean, paired:Boolean, error:
     !running && !error.isNullOrBlank() -> "Couldn’t start"
     !running -> "Off"
     listening -> "Listening"
-    paired -> "Listener idle"
-    else -> "Waiting for AntiGem"
+    paired -> "Active"
+    else -> "Ready on phone"
 }
 
 internal fun searchWords(q:String) = q.lowercase().replace(Regex("""[^\p{L}\p{M}\p{N}]+""")," ").trim()
@@ -52,10 +51,10 @@ internal fun searchWords(q:String) = q.lowercase().replace(Regex("""[^\p{L}\p{M}
     .replace("आवाज","voice").replace("ऑफलाइन","offline").replace("replies","reply")
 
 internal val mainPages = listOf(
+    PrefPage.AI,
     PrefPage.ACCESS,
     PrefPage.PHONE,
     PrefPage.VOICE,
-    PrefPage.AI,
     PrefPage.OFFLINE,
     PrefPage.LOCAL,
     PrefPage.PROFILE,
@@ -63,7 +62,6 @@ internal val mainPages = listOf(
     PrefPage.LOOK,
     PrefPage.CONTACT,
     PrefPage.TASKS,
-    PrefPage.MCP,
     PrefPage.GUIDE
 )
 
@@ -132,7 +130,7 @@ internal fun SettingsIndex(query:String, change:(String)->Unit, status:String, o
                             Icon(page.icon, null, Modifier.size(22.dp), tint = colors.primary)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(page.title, style = MaterialTheme.typography.titleSmall)
-                                Text(if (page == PrefPage.MCP) "Optional desktop connection · $status" else page.hint,
+                                Text(page.hint,
                                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             }
                             Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
@@ -152,62 +150,12 @@ internal fun JarvisQuickGuide(link:()->Unit,access:()->Unit,memory:()->Unit) {
         "Read and reply" to "Say “Read messages from Sandeep on WhatsApp”, then “What should I reply?” Check the chat before saying “Send that reply”.",
         "Watch a reel" to "Open Reels and say “Auto scroll after each reel”. Deepx waits for playback timing. If the app hides it, say “Next reel”.",
         "Call someone" to "Add Mom in Contacts. Say “Call Mom” and check the number before you confirm.",
-        "Get current answers" to "Ask “What’s trending in Nepal?” with internet access. For coding or images, connect AntiGem."
+        "Facebook Post Studio" to "Open Automation Studio to read Facebook posts clearly, react (Like, Love, Care, Haha, Wow, Sad, Angry), write or publish posts, and comment hands-free.",
+        "Get current answers" to "Ask “What’s trending today?” with internet access or connect your Gemini API key."
     ).forEach { (title,body) ->
         Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
         Text(body,Modifier.padding(top=3.dp,bottom=16.dp),style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
     }
-    TextButton(onClick=link) { Text("Read more about AntiGem  →") }
-    TextButton(onClick=access) { Text("Permissions and privacy  →") }
-    TextButton(onClick=memory) { Text("Review saved memories  →") }
-}
-
-@Composable
-internal fun LinkGuide(running:Boolean, live:Boolean, status:String, error:String?, copied:Boolean,
-                       toggle:()->Unit, copy:()->Unit) {
-    val colors=MaterialTheme.colorScheme
-    val ready=running && live
-    val statusColor = if (ready) Color(0xFF16A34A) else Color(0xFFDC2626)
-    val cardBg = if (ready) Color(0xFF16A34A).copy(alpha = 0.10f) else Color(0xFFDC2626).copy(alpha = 0.08f)
-    val cardBorder = if (ready) Color(0xFF16A34A).copy(alpha = 0.45f) else Color(0xFFDC2626).copy(alpha = 0.42f)
-    Surface(color=cardBg, border=BorderStroke(1.2.dp, cardBorder), shape=RoundedCornerShape(20.dp), modifier=Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(10.dp).background(statusColor, CircleShape))
-                Text(if (ready) "Connected" else "Disconnected", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, color = statusColor)
-            }
-            if (!ready && status != "Off") {
-                Text(status, style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
-            }
-            Text(when {
-                ready -> "AntiGem recently checked in. Try asking Deepx to research a topic. Keep the listener running for follow-up tasks."
-                !running -> "MCP is the link between Deepx and AntiGem. You can skip this if you only want phone or Gemini features."
-                else -> "Your phone is ready. AntiGem needs to start checking for tasks before it can help."
-            },style=MaterialTheme.typography.bodyMedium)
-            if(!error.isNullOrBlank() && !ready) Text("Connection issue — $error",style=MaterialTheme.typography.bodySmall)
-        }
-    }
-    if(!ready) {
-        val steps=listOf("Start the connection on this phone","Copy the private setup message","Paste it into your trusted AntiGem chat and send it. Keep the listener running.")
-        val active=if(!running) 0 else if(!copied) 1 else 2
-        steps.forEachIndexed { i,step ->
-            Row(Modifier.padding(top=16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(28.dp).background(if(i<=active) colors.primary else colors.surfaceVariant,CircleShape),
-                    contentAlignment=Alignment.Center) {
-                    if(i<active) Icon(Icons.Rounded.Check,"Done",Modifier.size(18.dp),tint=colors.onPrimary)
-                    else Text("${i+1}",color=if(i==active) colors.onPrimary else colors.onSurfaceVariant,style=MaterialTheme.typography.labelLarge)
-                }
-                Text(step,Modifier.weight(1f).padding(top=3.dp),style=MaterialTheme.typography.bodyMedium,
-                    fontWeight=if(i==active) FontWeight.SemiBold else FontWeight.Normal)
-            }
-        }
-        Text("The message includes an access key for phone tools. Keep it private.",Modifier.padding(vertical=14.dp),
-            color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
-        Button(if(running) copy else toggle,Modifier.fillMaxWidth().heightIn(min=50.dp)) {
-            Text(if(!running) "Start connection" else if(copied) "Copy again" else "Copy setup message")
-        }
-        if(copied && running) Text("Copied. Waiting for AntiGem to check in.",style=MaterialTheme.typography.bodySmall)
-    }
-    if(running) OutlinedButton(toggle,Modifier.fillMaxWidth().padding(top=8.dp)) { Text("Stop connection") }
+    TextButton(onClick=access) { Text("Permissions and privacy") }
+    TextButton(onClick=memory) { Text("Review saved memories") }
 }

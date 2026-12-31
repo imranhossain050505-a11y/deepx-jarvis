@@ -71,7 +71,9 @@ object QwenLocalHub {
         "with images", "with photos", "practical", "latest news",
         "recent posts", "trending", "step by step",
         "कौन है", "कौन थे", "के बारे में", "विस्तार से", "कैसे काम करता",
-        "समझाओ", "क्या है", "इतिहास"
+        "समझाओ", "क्या है", "इतिहास",
+        "কে ছিলেন", "কে হন", "সম্পর্কে বলো", "সম্পর্কে বলুন", "বিস্তারিত",
+        "কীভাবে কাজ করে", "বোঝাও", "বুঝিয়ে বলো", "কী এটা", "ইতিহাস"
     )
 
     fun isDeepTaskQuery(query: String): Boolean {
@@ -124,6 +126,8 @@ object QwenLocalHub {
             val model = ai.skydive.agent.core.AgentPrefs.getBrainModel(context)
             return when (prov) {
                 ai.skydive.agent.core.BrainProviderType.GEMINI_FREE -> "Gemini ($model)"
+                ai.skydive.agent.core.BrainProviderType.META_MUSE -> "Meta Muse ($model)"
+                ai.skydive.agent.core.BrainProviderType.MUSE_MCP -> "Muse.ai Account"
                 ai.skydive.agent.core.BrainProviderType.OPENROUTER_FREE -> "OpenRouter ($model)"
                 ai.skydive.agent.core.BrainProviderType.GROQ_FREE -> "Groq ($model)"
                 ai.skydive.agent.core.BrainProviderType.LOCAL_OPENAI -> "Local ($model)"
@@ -134,29 +138,30 @@ object QwenLocalHub {
 
     fun friendlySetupHint(
         context: android.content.Context,
-        hindi: Boolean = false
+        @Suppress("UNUSED_PARAMETER") hindi: Boolean = false
     ): String {
+        val bengali = ai.skydive.agent.core.AgentPrefs.getVoiceLanguage(context) != ai.skydive.agent.core.VoiceLanguagePref.EN_US
         val lastErr = OnDeviceLiteRtBrain.state.value.error
         return when (val st = LocalModelManager.readinessStatus(context)) {
             is OnDeviceReadiness.Ready -> {
                 if (!lastErr.isNullOrBlank()) {
-                    if (hindi) "${st.spec.displayName} लोड नहीं हो पाया: $lastErr"
+                    if (bengali) "${st.spec.displayName} লোড করা যায়নি: $lastErr"
                     else "${st.spec.displayName} hit an error: $lastErr"
                 } else {
-                    if (hindi) "${st.spec.displayName} तैयार नहीं हुआ — Settings में CPU मोड ट्राई करें।"
-                    else "${st.spec.displayName} didn't reply — try switching GPU to CPU in Settings → On-Device AI."
+                    if (bengali) "${st.spec.displayName} উত্তর দেয়নি। Settings -> On-Device AI থেকে GPU বদলে CPU মোড চেষ্টা করুন।"
+                    else "${st.spec.displayName} didn't reply. Try switching GPU to CPU in Settings -> On-Device AI."
                 }
             }
             is OnDeviceReadiness.MissingRuntime -> {
-                if (hindi) "${st.downloadedSpec.displayName} डाउनलोड हो चुका है — चालू करने के लिए Settings → On-Device AI में Install दबाएँ।"
-                else "${st.downloadedSpec.displayName} is already downloaded — tap Install in Settings → On-Device AI to turn it on."
+                if (bengali) "${st.downloadedSpec.displayName} ডাউনলোড করা আছে। চালু করতে Settings -> On-Device AI-এ গিয়ে Install চাপুন।"
+                else "${st.downloadedSpec.displayName} is already downloaded. Tap Install in Settings -> On-Device AI to turn it on."
             }
             OnDeviceReadiness.Disabled -> {
-                if (hindi) "Settings → On-Device AI में ऑन-डिवाइस Qwen/Gemma चालू करें।"
-                else "Turn on the local model in Settings → On-Device AI (or add a Gemini key)."
+                if (bengali) "Settings -> On-Device AI থেকে অফলাইন Qwen/Gemma চালু করুন (অথবা Gemini key যোগ করুন)।"
+                else "Turn on the local model in Settings -> On-Device AI (or add a Gemini key)."
             }
             OnDeviceReadiness.MissingModel -> {
-                if (hindi) "लाइव जवाब के लिए Settings में Google AI Studio की जोड़ें।"
+                if (bengali) "অনলাইন AI-এর জন্য Settings-এ Gemini key যোগ করুন, অথবা অফলাইন Qwen মডেল ডাউনলোড করুন।"
                 else "Add a Google AI Studio key in Settings for live AI answers."
             }
         }

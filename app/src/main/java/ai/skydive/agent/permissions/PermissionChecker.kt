@@ -24,12 +24,17 @@ data class SkydivePermissionsState(
     val backgroundAlert: Boolean = false,
     val contacts: Boolean = false,
     val callPhone: Boolean = false,
+    val phoneState: Boolean = false,
+    val answerCalls: Boolean = false,
+    val callLog: Boolean = false,
     val writeSettings: Boolean = false,
     val dndPolicy: Boolean = false,
     val sendSms: Boolean = false,
     val notificationReader: Boolean = false,
     val batteryUnrestricted: Boolean = false
 ) {
+    val callAssistantReady: Boolean
+        get() = microphone && phoneState && answerCalls
     val canContinue: Boolean
         get() = if (!ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL) {
             microphone
@@ -69,8 +74,15 @@ object PermissionChecker {
         } else {
             true
         },
-        contacts = false,
+        contacts = hasPermission(context, Manifest.permission.READ_CONTACTS),
         callPhone = false,
+        phoneState = hasPermission(context, Manifest.permission.READ_PHONE_STATE),
+        answerCalls = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            hasPermission(context, Manifest.permission.ANSWER_PHONE_CALLS)
+        } else {
+            true
+        },
+        callLog = hasPermission(context, Manifest.permission.READ_CALL_LOG),
         writeSettings = false,
         dndPolicy = false,
         sendSms = false,

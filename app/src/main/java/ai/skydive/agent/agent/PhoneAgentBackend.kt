@@ -1076,6 +1076,20 @@ class PhoneAgentBackend(internal val context: Context) : McpBackend {
             )
         ),
         tool(
+            "muse_mcp_list_tools",
+            "Discover and list tools available on the user's configured remote Muse.ai / Streamable HTTP MCP server.",
+            emptySchema()
+        ),
+        tool(
+            "muse_mcp_call_tool",
+            "Call a tool on the user's configured remote Muse.ai / Streamable HTTP MCP server.",
+            schema(
+                required = listOf("tool_name"),
+                "tool_name" to prop("string", "Exact remote MCP tool name (from muse_mcp_list_tools)"),
+                "arguments_json" to prop("string", "Optional JSON object string of arguments for the remote MCP tool")
+            )
+        ),
+        tool(
             "stop",
             "Emergency manual takeover: immediately bumps epoch_id, aborts any running batch, clears overlays, and switches mode to 'pause'.",
             emptySchema()
@@ -1502,10 +1516,72 @@ class PhoneAgentBackend(internal val context: Context) : McpBackend {
                 put("summary", rule.ruleSummary)
             }
         }
+        "muse_mcp_list_tools" -> handleMuseMcpListTools()
+        "muse_mcp_call_tool" -> handleMuseMcpCallTool(args)
         "stop" -> handleStop()
         else -> throw ToolError("I don't recognize the action '$name'.", "unknown_tool")
     }
 
+    }
+
+    private fun handleMuseMcpListTools(): JsonObject {
+        val url = AgentPrefs.getMuseMcpUrl(context)
+        if (url.isBlank()) {
+            return buildJsonObject {
+                put("ok", false)
+                put("error", "No remote Muse.ai MCP URL configured in Settings -> Muse.ai MCP.")
+            }
+        }
+        val res = ai.skydive.agent.mcp.McpRemoteClient.connectAndDiscover(
+            endpointUrl = url,
+            bearerToken = AgentPrefs.getMuseMcpToken(context)
+        )
+        if (res.ok) {
+            AgentPrefs.setMuseMcpCachedTools(context, res.tools.map { it.name })
+        }
+        return buildJsonObject {
+            put("ok", res.ok)
+            put("server", res.serverName)
+            put("message", res.message)
+            put("tools", buildJsonArray {
+                res.tools.forEach { t ->
+                    add(buildJsonObject {
+                        put("name", t.name)
+                        put("description", t.description)
+                    })
+                }
+            })
+        }
+    }
+
+    private fun handleMuseMcpCallTool(args: JsonObject): JsonObject {
+        val url = AgentPrefs.getMuseMcpUrl(context)
+        if (url.isBlank()) {
+            throw ToolError("Configure a remote Muse.ai MCP URL in Settings first.", "muse_mcp_unconfigured")
+        }
+        val toolName = args.optString("tool_name")?.trim().orEmpty()
+        if (toolName.isEmpty()) {
+            throw ToolError("Missing tool_name for muse_mcp_call_tool.", "invalid_args")
+        }
+        val rawArgsJson = args.optString("arguments_json")?.trim().orEmpty()
+        val toolArgs = if (rawArgsJson.isNotEmpty()) {
+            runCatching { kotlinx.serialization.json.Json.parseToJsonElement(rawArgsJson) as? JsonObject }.getOrNull()
+                ?: throw ToolError("arguments_json must be a valid JSON object.", "invalid_args")
+        } else {
+            JsonObject(emptyMap())
+        }
+        val outcome = ai.skydive.agent.mcp.McpRemoteClient.callTool(
+            endpointUrl = url,
+            bearerToken = AgentPrefs.getMuseMcpToken(context),
+            toolName = toolName,
+            arguments = toolArgs
+        )
+        return buildJsonObject {
+            put("ok", outcome.ok)
+            put("tool", outcome.toolName)
+            put("is_error", outcome.isError)
+            put("text", outcome.text)
+        }
     }
 
     private fun handleGetStatus(): JsonObject {

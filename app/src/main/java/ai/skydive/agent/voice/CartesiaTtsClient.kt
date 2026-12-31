@@ -79,9 +79,8 @@ object CartesiaTtsClient {
     }
 
     fun friendlyLanguageLabel(code: String): String = when (code.trim().lowercase().substringBefore('-').substringBefore('_')) {
-        "hi" -> "Hindi"
+        "bn" -> "Bengali (BD)"
         "en" -> "English"
-        "ne" -> "Nepali"
         "es" -> "Spanish"
         "fr" -> "French"
         "de" -> "German"
@@ -92,12 +91,6 @@ object CartesiaTtsClient {
         "zh" -> "Chinese"
         "ar" -> "Arabic"
         "ru" -> "Russian"
-        "bn" -> "Bengali"
-        "ta" -> "Tamil"
-        "te" -> "Telugu"
-        "mr" -> "Marathi"
-        "gu" -> "Gujarati"
-        "pa" -> "Punjabi"
         else -> code.trim().uppercase().ifEmpty { "Multilingual" }
     }
 
@@ -133,9 +126,6 @@ object CartesiaTtsClient {
             )
             if (language.isNotBlank()) {
                 put("language", language.trim())
-                if (language.trim().equals("hi", ignoreCase = true)) {
-                    put("normalization", "en-IN")
-                }
             }
             put(
                 "generation_config",

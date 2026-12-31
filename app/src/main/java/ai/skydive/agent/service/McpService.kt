@@ -276,7 +276,7 @@ object McpState {
     private val _micRmsDb = MutableStateFlow(0f)
     val micRmsDb: StateFlow<Float> = _micRmsDb.asStateFlow()
 
-    private val _voiceLanguage = MutableStateFlow(VoiceLanguagePref.AUTO)
+    private val _voiceLanguage = MutableStateFlow(VoiceLanguagePref.BN_BD)
     val voiceLanguage: StateFlow<VoiceLanguagePref> = _voiceLanguage.asStateFlow()
 
     private val _jarvisCharacter = MutableStateFlow(AgentPrefs.DEFAULT_JARVIS_CHARACTER)
@@ -901,7 +901,7 @@ object McpState {
             _speakAmplitude.value = 0f
             _taskProgress.value = null
             _liveModeLabel.value = ""
-            _voiceLanguage.value = VoiceLanguagePref.AUTO
+            _voiceLanguage.value = VoiceLanguagePref.BN_BD
             _pendingConfirmation.value = null
             _caption.value = "Ready whenever you are"
             _highlight.value = null

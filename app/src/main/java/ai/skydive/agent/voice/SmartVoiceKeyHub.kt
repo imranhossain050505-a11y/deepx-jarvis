@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets
 enum class DetectedKeyKind(val label: String) {
     CARTESIA("Cartesia Sonic 3.6"),
     GEMINI("Google AI Studio (Gemini)"),
+    META_MUSE("Meta Muse AI"),
     OPENROUTER("OpenRouter Free"),
     GROQ("Groq Free"),
     UNKNOWN("Unknown")
@@ -98,7 +99,7 @@ object SmartVoiceKeyHub {
     )
 
     private val EXTRACT_KEY_REGEX = Regex(
-        "(sk_car_[A-Za-z0-9_-]{12,}|AQ\\.[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{25,}|sk-or-v1-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,})"
+        "(sk_car_[A-Za-z0-9_-]{12,}|LLM[|_][0-9]+[|_][A-Za-z0-9_=-]{16,}|AQ\\.[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{25,}|sk-or-v1-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,})"
     )
     private val UUID_REGEX = Regex(
         "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
@@ -145,6 +146,7 @@ object SmartVoiceKeyHub {
         if (k.isEmpty()) return DetectedKeyKind.UNKNOWN
         return when {
             k.startsWith("sk_car_") && k.length >= 16 -> DetectedKeyKind.CARTESIA
+            (k.startsWith("LLM|") || k.startsWith("LLM_")) && k.length >= 20 -> DetectedKeyKind.META_MUSE
             (k.startsWith("AIza") && k.length >= 30) || (k.startsWith("AQ.") && k.length >= 24) -> DetectedKeyKind.GEMINI
             k.startsWith("sk-or-v1-") && k.length >= 24 -> DetectedKeyKind.OPENROUTER
             k.startsWith("gsk_") && k.length >= 24 -> DetectedKeyKind.GROQ
@@ -234,6 +236,10 @@ object SmartVoiceKeyHub {
                 }
             }
 
+            DetectedKeyKind.META_MUSE -> {
+                connectMetaMuseKey(context, cleanKey)
+            }
+
             DetectedKeyKind.OPENROUTER -> {
                 AgentPrefs.setBrainProvider(context, BrainProviderType.OPENROUTER_FREE)
                 AgentPrefs.setBrainApiKey(context, cleanKey)
@@ -259,9 +265,47 @@ object SmartVoiceKeyHub {
             DetectedKeyKind.UNKNOWN -> KeyDetectionResult(
                 ok = false,
                 kind = DetectedKeyKind.UNKNOWN,
-                message = "Paste a Google AI Studio key (AQ.… / AIza…) or Cartesia key (sk_car_…)."
+                message = "Paste a Google AI Studio key (AQ.… / AIza…), Meta Muse key (LLM|…), or Cartesia key (sk_car_…)."
             )
         }
+    }
+
+    fun connectMetaMuseKey(
+        context: Context,
+        rawKey: String,
+        preferredModel: String? = null,
+        baseUrl: String = AgentPrefs.getMetaMuseBaseUrl(context)
+    ): KeyDetectionResult {
+        val cleanKey = cleanPastedKey(rawKey)
+        if (cleanKey.isBlank() || isPlaceholderKey(cleanKey)) {
+            return KeyDetectionResult(
+                ok = false,
+                kind = DetectedKeyKind.META_MUSE,
+                message = "Paste your Meta Muse API key from dev.meta.ai first."
+            )
+        }
+        val normalizedBase = ai.skydive.agent.brain.MetaMuseClient.normalizeBaseUrl(baseUrl)
+        val check = ai.skydive.agent.brain.MetaMuseClient.verifyAndDiscoverModels(cleanKey, normalizedBase)
+        if (!check.ok) {
+            return KeyDetectionResult(
+                ok = false,
+                kind = DetectedKeyKind.META_MUSE,
+                message = check.message
+            )
+        }
+        val chosenModel = preferredModel?.trim()?.takeIf { it.isNotEmpty() } ?: check.preferredModel
+        AgentPrefs.setMetaMuseBaseUrl(context, normalizedBase)
+        AgentPrefs.setMetaMuseApiKey(context, cleanKey)
+        AgentPrefs.setMetaMuseModel(context, chosenModel)
+        AgentPrefs.setBrainProvider(context, BrainProviderType.META_MUSE)
+        AgentPrefs.setBrainApiKey(context, cleanKey)
+        McpState.appendLog("Connected Meta Muse AI ($chosenModel)")
+        McpState.notifyPrefsUpdated()
+        return KeyDetectionResult(
+            ok = true,
+            kind = DetectedKeyKind.META_MUSE,
+            message = check.message
+        )
     }
 
     fun applyAndActivateSelection(

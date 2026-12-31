@@ -30,11 +30,10 @@ object LocalNeuralTtsClient {
         val style: String
     )
 
-    // Mapped directly to the MIT Chatterbox demo reference voices (`multilingual_app.py` / `gradio_tts_turbo_app.py`)
     val CHATTERBOX_PRESETS: List<VoicePreset> = listOf(
+        VoicePreset("bn_f1", "Nadia (Bangla Natural)", "bn", "Natural Bangladeshi Bengali"),
         VoicePreset("en_f1", "Maya (English Warm)", "en", "Clear conversational female"),
         VoicePreset("podcast_f", "Sarah (Studio Podcast)", "en", "Turbo expressive podcast"),
-        VoicePreset("hi_f1", "Priya (Hindi Natural)", "hi", "Expressive Hindi female"),
         VoicePreset("default", "Default Voice", "auto", "Model built-in voice")
     )
 

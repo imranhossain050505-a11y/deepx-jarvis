@@ -905,6 +905,43 @@ class SkydiveAccessibilityService : AccessibilityService() {
     @Volatile var lastScreenshotErrorCode: Int = 0
         private set
 
+    /** Collects bounding rects of visible password/PIN/OTP nodes so screenshots black them out before leaving the device. */
+    fun collectCurrentSecureBounds(): List<Rect> = runCatching {
+        val root = activeWindowRoot() ?: return emptyList()
+        val found = ArrayList<Rect>()
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.add(root to 0)
+        var visited = 0
+        try {
+            while (queue.isNotEmpty() && visited < 400) {
+                val (node, depth) = queue.removeFirst()
+                visited++
+                try {
+                    if (SafetyFloorAndTaintGuard.isSecureOrPasswordNode(node)) {
+                        val r = Rect()
+                        node.getBoundsInScreen(r)
+                        if (!r.isEmpty) found.add(r)
+                    } else if (depth < 14) {
+                        val count = node.childCount
+                        for (i in 0 until count) {
+                            val child = node.getChild(i) ?: continue
+                            queue.add(child to (depth + 1))
+                        }
+                    }
+                } finally {
+                    if (node !== root) recycleSafely(node)
+                }
+            }
+        } finally {
+            while (queue.isNotEmpty()) {
+                val n = queue.removeFirst().first
+                if (n !== root) recycleSafely(n)
+            }
+            recycleSafely(root)
+        }
+        found
+    }.getOrDefault(emptyList())
+
     /** Revalidate on completion as the foreground window can change during capture. */
     private fun safeCaptureTarget(): CaptureTarget? = runCatching {
         if (JarvisPolicy.asleep(this) || McpState.mode.value == AgentMode.PAUSE ||
@@ -1017,6 +1054,7 @@ class SkydiveAccessibilityService : AccessibilityService() {
                 val buffer = screenshot.hardwareBuffer
                 var hardware: Bitmap? = null
                 var soft: Bitmap? = null
+                var masked: Bitmap? = null
                 var scaled: Bitmap? = null
                 var temp: File? = null
                 try {
@@ -1024,16 +1062,24 @@ class SkydiveAccessibilityService : AccessibilityService() {
                     hardware = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace) ?: return
                     val bitmap = hardware.copy(Bitmap.Config.ARGB_8888, false) ?: return
                     soft = bitmap
+                    val secureRects = collectCurrentSecureBounds()
+                    val safeBitmap = if (secureRects.isNotEmpty()) {
+                        SafetyFloorAndTaintGuard.maskSecureRegionsOnBitmap(bitmap, secureRects).also {
+                            if (it !== bitmap) masked = it
+                        }
+                    } else {
+                        bitmap
+                    }
                     if (McpState.reelsAutoScrollRunning.value &&
                         AutomationSettings.isEnabled(applicationContext, AutomationFeature.REELS_AUTOMATION)) {
-                        runCatching { onReelFrame(bitmap, target.pkg) }
+                        runCatching { onReelFrame(safeBitmap, target.pkg) }
                     }
                     if (file == null || timedOut.get()) return
-                    val scale = maxWidth.coerceIn(320, 1440).toDouble() / maxOf(bitmap.width, bitmap.height)
+                    val scale = maxWidth.coerceIn(320, 1440).toDouble() / maxOf(safeBitmap.width, safeBitmap.height)
                     val output = if (scale < 1.0) Bitmap.createScaledBitmap(
-                        bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
-                        (bitmap.height * scale).toInt().coerceAtLeast(1), true
-                    ) else bitmap
+                        safeBitmap, (safeBitmap.width * scale).toInt().coerceAtLeast(1),
+                        (safeBitmap.height * scale).toInt().coerceAtLeast(1), true
+                    ) else safeBitmap
                     scaled = output
                     val tmp = File.createTempFile("screen-", ".jpg", file.parentFile)
                     temp = tmp
@@ -1051,7 +1097,8 @@ class SkydiveAccessibilityService : AccessibilityService() {
                     // Capture can be revoked or the hardware buffer can become unavailable.
                 } finally {
                     temp?.delete()
-                    if (scaled !== soft) scaled?.recycle()
+                    if (scaled !== soft && scaled !== masked) scaled?.recycle()
+                    if (masked !== soft) masked?.recycle()
                     soft?.recycle()
                     hardware?.recycle()
                     buffer.close()

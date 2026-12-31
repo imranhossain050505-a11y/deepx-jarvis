@@ -603,14 +603,14 @@ class JarvisBrainMemoryDb(private val appContext: Context) :
     }
 
     /**
-     * Builds the warm, natural, sharp-witted Hinglish best-friend / family-like companion
+     * Builds the warm, natural Bangladeshi Bengali & English companion
      * system instruction with full persistent memory & phone-agent awareness.
      */
     fun buildCompanionSystemInstruction(
         userName: String,
         ownerRole: String = "",
         customInstructions: String = "",
-        languagePreference: VoiceLanguagePref = VoiceLanguagePref.AUTO,
+        languagePreference: VoiceLanguagePref = VoiceLanguagePref.BN_BD,
         hasPhoneTools: Boolean = true,
         includeDeviceContext: String = ""
     ): String {
@@ -631,12 +631,12 @@ class JarvisBrainMemoryDb(private val appContext: Context) :
         } else ""
 
         val langRule = when (languagePreference) {
-            VoiceLanguagePref.HI_IN ->
-                "Speak naturally in everyday spoken Hindi / Hinglish matching how $addressingNote talks. Avoid stiff textbook phrasing and avoid repeating canned catchphrases."
-            VoiceLanguagePref.EN_IN ->
-                "Speak naturally in warm, casual everyday English, adapting seamlessly if $addressingNote switches language. Never repeat canned catchphrases."
+            VoiceLanguagePref.BN_BD ->
+                "Speak warmly and naturally in everyday spoken Bangladeshi Bengali (বাংলাদেশের স্বাভাবিক কথ্য বাংলা, bn-BD) matching how $addressingNote talks. Use natural Dhaka/Bangladesh conversational Cholito-bhasha in Bengali script, keep tech terms natural, and avoid stiff Sadhu-bhasha, Hindi, or robotic phrasing. If $addressingNote speaks clear English, mirror smoothly."
+            VoiceLanguagePref.EN_US ->
+                "Speak naturally in warm, casual everyday English, adapting seamlessly if $addressingNote switches to Bangladeshi Bengali. Never switch to Hindi or repeat canned catchphrases."
             VoiceLanguagePref.AUTO ->
-                "Mirror $addressingNote's exact language, dialect, script, and energy dynamically — whether English, Hindi, Hinglish, or any other mix. Never force slang or scripted catchphrases they didn't use, and never fall into stiff formal or customer-support language."
+                "Default to Bangladeshi Bengali (bn-BD) and English, mirroring $addressingNote's exact language and style dynamically. Always interpret ambiguous speech as Bangladeshi Bengali, never Hindi or Hinglish."
         }
 
         val ownerBlock = buildString {

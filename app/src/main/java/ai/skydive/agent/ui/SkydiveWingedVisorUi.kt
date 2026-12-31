@@ -967,7 +967,7 @@ fun QuickVoicePromptRow(
 }
 
 /**
- * Compact dual-pill creator connect strip linking straight to Dipesh KYD's YouTube & WhatsApp Channel.
+ * Compact dual-pill creator connect strip linking straight to YouTube & Telegram channels.
  */
 @Composable
 fun CreatorChannelsConnectStrip(
@@ -975,7 +975,7 @@ fun CreatorChannelsConnectStrip(
 ) {
     val ctx = LocalContext.current
     val ytUrl = remember { AgentPrefs.getYouTubeChannelUrl(ctx) }
-    val waUrl = remember { AgentPrefs.getWhatsAppChannelUrl(ctx) }
+    val tgUrl = remember { AgentPrefs.getTelegramChannelUrl(ctx) }
 
     fun launch(url: String) {
         val clean = url.trim()
@@ -1005,20 +1005,11 @@ fun CreatorChannelsConnectStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xFFDC2626))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "YouTube",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(ai.skydive.agent.R.drawable.ic_creator_youtube),
+                    contentDescription = "YouTube",
+                    modifier = Modifier.size(32.dp).clip(CircleShape)
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "YouTube",
@@ -1028,9 +1019,9 @@ fun CreatorChannelsConnectStrip(
                         maxLines = 1
                     )
                     Text(
-                        text = "@Dipeshkyd",
+                        text = AgentPrefs.DEFAULT_YOUTUBE_HANDLE,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFDC2626),
+                        color = Color(0xFFCC0000),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1040,7 +1031,7 @@ fun CreatorChannelsConnectStrip(
         }
 
         Surface(
-            onClick = { launch(waUrl) },
+            onClick = { launch(tgUrl) },
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -1051,32 +1042,23 @@ fun CreatorChannelsConnectStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xFF16A34A))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.NotificationsActive,
-                        contentDescription = "WhatsApp Channel",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(ai.skydive.agent.R.drawable.ic_creator_telegram),
+                    contentDescription = "Telegram",
+                    modifier = Modifier.size(32.dp).clip(CircleShape)
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "WhatsApp",
+                        text = "Telegram",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
                     Text(
-                        text = "Join channel",
+                        text = AgentPrefs.DEFAULT_TELEGRAM_HANDLE,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF16A34A),
+                        color = Color(0xFF0077B5),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

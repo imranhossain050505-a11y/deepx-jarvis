@@ -1117,7 +1117,7 @@ fun VoiceSetupScreen(
         if (detected != DetectedKeyKind.GEMINI) {
             if (manualTap) {
                 statusError = true
-                statusText = "Please paste a Google AI Studio (Gemini) API key starting with AIza… or AQ.…."
+                statusText = "Paste a Google AI Studio (Gemini) API key (AIza... or AQ....)."
             }
             return
         }
@@ -1126,7 +1126,7 @@ fun VoiceSetupScreen(
         lastAutoDetectedKey = cleaned
         busy = true
         statusError = false
-        statusText = "Connecting to Google AI Studio — loading Gemini voices…"
+        statusText = "Connecting to Google AI Studio and loading Gemini voices..."
         uiScope.launch {
             val res = withContext(Dispatchers.IO) {
                 SmartVoiceKeyHub.verifyAndLoadSpeakers(context, cleaned)
@@ -1134,11 +1134,10 @@ fun VoiceSetupScreen(
             busy = false
             statusError = !res.ok
             if (res.ok) {
-                // Keep Google AI Studio / Gemini as primary active frontend provider
                 AgentPrefs.setCartesiaEnabled(context, false)
                 AgentPrefs.setActiveVoiceProvider(context, "gemini")
                 val geminiVoices = res.speakers.ifEmpty { SmartVoiceKeyHub.GEMINI_SPEAKERS }
-                statusText = "Google AI Studio connected! Pick your Gemini voice."
+                statusText = "Google AI Studio connected. Pick your Gemini voice."
                 pickerKind = DetectedKeyKind.GEMINI
                 pickerKey = cleaned
                 pickerSpeakers = geminiVoices
@@ -1151,7 +1150,8 @@ fun VoiceSetupScreen(
 
     LaunchedEffect(keyInput) {
         val cleaned = SmartVoiceKeyHub.cleanPastedKey(keyInput)
-        if (SmartVoiceKeyHub.detectProvider(cleaned) == DetectedKeyKind.GEMINI && cleaned != lastAutoDetectedKey) {
+        val kind = SmartVoiceKeyHub.detectProvider(cleaned)
+        if (kind == DetectedKeyKind.GEMINI && cleaned != lastAutoDetectedKey) {
             triggerConnect(cleaned, manualTap = false)
         }
     }
@@ -1222,7 +1222,7 @@ fun VoiceSetupScreen(
                         value = keyInput,
                         onValueChange = { keyInput = it },
                         label = { Text("Google AI Studio (Gemini) API key") },
-                        placeholder = { Text("AIza… or AQ.…") },
+                        placeholder = { Text("AIza... or AQ....") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -1244,7 +1244,7 @@ fun VoiceSetupScreen(
                                     triggerConnect(clipText, manualTap = true)
                                 } else {
                                     statusError = true
-                                    statusText = "Clipboard is empty — copy your Gemini key first."
+                                    statusText = "Clipboard is empty. Copy your Gemini key first."
                                 }
                             }
                         ) {
@@ -1269,10 +1269,10 @@ fun VoiceSetupScreen(
                             }
                         ) {
                             Text(
-                                text = "Get Gemini API key",
+                                text = "Get Gemini key",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                             )
                         }
                     }
@@ -1384,7 +1384,7 @@ private fun SpeakerPickerBottomSheet(
 
     val availableTags = remember(pickerSpeakers) {
         val tags = mutableListOf("All")
-        if (pickerSpeakers.any { it.tag.equals("Hindi", ignoreCase = true) }) tags.add("Hindi")
+        if (pickerSpeakers.any { it.tag.equals("Bengali (BD)", ignoreCase = true) }) tags.add("Bengali (BD)")
         if (pickerSpeakers.any { it.tag.equals("English", ignoreCase = true) }) tags.add("English")
         if (pickerSpeakers.any { it.gender.equals("Female", ignoreCase = true) }) tags.add("Female")
         if (pickerSpeakers.any { it.gender.equals("Male", ignoreCase = true) }) tags.add("Male")
@@ -1545,10 +1545,9 @@ private fun SpeakerPickerBottomSheet(
                                         return@pressBounce
                                     }
                                     previewingSpeakerId = sp.id
-                                    val sample = if (voiceLanguage == VoiceLanguagePref.HI_IN) {
-                                        "नमस्ते! मैं ${sp.name} हूँ, क्या मैं ऐसे बोलूँ?"
-                                    } else {
-                                        "Hi! I'm ${sp.name}. How does this sound?"
+                                    val sample = when (voiceLanguage) {
+                                        VoiceLanguagePref.BN_BD, VoiceLanguagePref.AUTO -> "হ্যালো! আমি ${sp.name}, বাংলাদেশের বাংলায় এভাবে কথা বললে কেমন শোনায়?"
+                                        else -> "Hi! I'm ${sp.name}. How does this sound?"
                                     }
                                     uiScope.launch {
                                         val (wav, err) = withContext(Dispatchers.IO) {
@@ -1598,10 +1597,9 @@ private fun SpeakerPickerBottomSheet(
                         SmartVoiceKeyHub.stopPreview()
                         previewingSpeakerId = null
                         SmartVoiceKeyHub.applyAndActivateSelection(context, pickerKey, chosen)
-                        val greeting = if (voiceLanguage == VoiceLanguagePref.HI_IN) {
-                            "सेट हो गया! अब मैं ${chosen.name} की आवाज़ में बोल रहा हूँ।"
-                        } else {
-                            "All set! I'm using ${chosen.name} now."
+                        val greeting = when (voiceLanguage) {
+                            VoiceLanguagePref.BN_BD, VoiceLanguagePref.AUTO -> "সেট হয়ে গেছে! এখন থেকে আমি ${chosen.name}-এর কণ্ঠে বাংলায় কথা বলব।"
+                            else -> "All set! I'm using ${chosen.name} now."
                         }
                         onConfirmed(chosen, greeting)
                     }
@@ -1759,6 +1757,7 @@ fun ConnectedHomeScreen(
     onRequestPermissionScreen: () -> Unit = {},
     onRequestPermissionOverlay: () -> Unit = {},
     onRequestPermissionNotifications: () -> Unit = {},
+    onRequestPermissionCallAssistant: () -> Unit = {},
     onRequestPermissionUnlockScreen: () -> Unit = {},
     availableUpdate: ai.skydive.agent.core.AppUpdateInfo? = null,
     onDownloadUpdate: (ai.skydive.agent.core.AppUpdateInfo) -> Unit = {},
@@ -1800,7 +1799,7 @@ fun ConnectedHomeScreen(
         callCoversHome = isInLiveCall
     }
     var activeTabName by rememberSaveable { mutableStateOf(HomeTab.VOICE.name) }
-    val activeTab = HomeTab.valueOf(activeTabName)
+    val activeTab = HomeTab.entries.firstOrNull { it.name == activeTabName } ?: HomeTab.VOICE
     val activeHoloDossier by McpState.holoDossier.collectAsState()
     val adaptiveBrief = activeHoloDossier?.brief?.takeIf { it.presentable }
     var draftText by rememberSaveable { mutableStateOf("") }
@@ -1887,7 +1886,7 @@ fun ConnectedHomeScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                             )
                         }
                     }
@@ -2169,198 +2168,10 @@ fun ConnectedHomeScreen(
             ) {
                 if (page == null) SettingsIndex(query, { query = it }, status) { page = it }
                 if (page == PrefPage.GUIDE) JarvisQuickGuide(
-                    link = { page = PrefPage.MCP }, access = { page = PrefPage.ACCESS },
+                    link = { page = PrefPage.AI }, access = { page = PrefPage.ACCESS },
                     memory = { page = PrefPage.MEMORY }
                 )
-                // Card 1: Connect AntiGem (optional)
-                if (page == PrefPage.MCP) {
-                var directHttpInput by remember { mutableStateOf(ai.skydive.agent.mcp.AntiGemSuperBridge.getDirectHttpUrl(context)) }
-                var directHttpSaved by remember { mutableStateOf(false) }
-                var listenerCopied by remember { mutableStateOf(false) }
-                        var copied by remember(serverPort,serverRunning) { mutableStateOf(false) }
-                        LaunchedEffect(copiedLabel) { if(copiedLabel=="prompt") copied=true }
-                        LinkGuide(serverRunning,brainLive,status,lastServerError,copied,onToggleConnection,onCopyConnectPrompt)
-                        TextButton(
-                            onClick = { expandAdvancedConnection = !expandAdvancedConnection },
-                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)
-                        ) {
-                            Text(
-                                text = if (expandAdvancedConnection) "Hide connection options" else "Advanced connection settings",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        AnimatedVisibility(visible = expandAdvancedConnection) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Local endpoint: 127.0.0.1:$serverPort" +
-                                        if (serverRunning && lastLatencyMs > 0L) " · ${lastLatencyMs}ms" else "",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OutlinedTextField(
-                                        value = portInput,
-                                        onValueChange = { raw -> portInput = raw.filter { it.isDigit() }.take(5) },
-                                        label = { Text("Port (auto-switches if busy)") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    val parsedPort = portInput.toIntOrNull()
-                                    val portValid = parsedPort != null && parsedPort in 1024..65535
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (portValid) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.pressBounce {
-                                            if (parsedPort != null && parsedPort in 1024..65535) onSetPort(parsedPort)
-                                        }
-                                    ) {
-                                        Text(
-                                            text = "Apply",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (portValid) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.weight(1f).pressBounce(onClick = onRestartConnection)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                                            Text("Restart", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (serverRunning) SoftCoral.copy(alpha = 0.14f) else SoftGreen.copy(alpha = 0.14f),
-                                        modifier = Modifier.weight(1f).pressBounce(onClick = onToggleConnection)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                                            Text(
-                                                text = if (serverRunning) "Stop" else "Start",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (serverRunning) SoftCoral else SoftGreen
-                                            )
-                                        }
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.fillMaxWidth().pressBounce(onClick = onCopyAntiGemScript)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                        Text(
-                                            text = if (copiedLabel == "antigem_script") "Copied 1-Tap Script!" else "Copy setup script",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.fillMaxWidth().pressBounce {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("AntiGem Listener", "python3 antigem_live_listener.py"))
-                                        listenerCopied = true
-                                    }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                        Text(
-                                            text = if (listenerCopied) "Copied: python3 antigem_live_listener.py ✓" else "Copy listener command",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OutlinedTextField(
-                                        value = directHttpInput,
-                                        onValueChange = {
-                                            directHttpInput = it
-                                            directHttpSaved = false
-                                        },
-                                        label = { Text("Direct AntiGem HTTP (127.0.0.1:8765 / https)") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (directHttpSaved) SoftGreen.copy(alpha = 0.2f) else MaterialTheme.colorScheme.primaryContainer,
-                                        modifier = Modifier.pressBounce {
-                                            ai.skydive.agent.mcp.AntiGemSuperBridge.setDirectHttpUrl(context, directHttpInput)
-                                            directHttpSaved = true
-                                        }
-                                    ) {
-                                        Text(
-                                            text = if (directHttpSaved) "Saved" else "Save",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (directHttpSaved) SoftGreen else MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.weight(1f).pressBounce(onClick = onCopyJsonConfig)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                                            Text(if (copiedLabel == "json") "Copied!" else "Copy JSON", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.weight(1f).pressBounce(onClick = onRotateToken)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                                            Text("New Access Key", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                }
-                                TextButton(onClick = { expandRawJson = !expandRawJson }) {
-                                    Text(if (expandRawJson) "Hide raw config" else "View raw JSON config")
-                                }
-                                AnimatedVisibility(visible = expandRawJson) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = setupConfigJson,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.padding(12.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } // end MCP card
-                    // Card 2: Gemini API Key & Smart Voice
+                    // Card 1: Gemini API Key & Smart Voice
                 if (page == PrefPage.AI) {
                 // Shared background helper that cleans, detects & verifies Google AI Studio (Gemini API) keys
                 fun triggerSmartVoiceConnect(rawKeyInput: String, manualTap: Boolean) {
@@ -2420,7 +2231,7 @@ fun ConnectedHomeScreen(
                     }
                 }
 
-                // CARD 2 — Google AI Studio (Gemini API)
+                // Google AI Studio (Gemini API)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -2576,10 +2387,9 @@ fun ConnectedHomeScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .pressBounce {
-                                            val testText = if (voiceLanguage == VoiceLanguagePref.HI_IN) {
-                                                "नमस्ते! आपकी चुनी हुई आवाज़ तैयार है।"
-                                            } else {
-                                                "Hey! Your selected voice is active and ready."
+                                            val testText = when (voiceLanguage) {
+                                                VoiceLanguagePref.BN_BD, VoiceLanguagePref.AUTO -> "হ্যালো! আপনার নির্বাচিত বাংলা ভয়েস এখন কথা বলার জন্য একদম প্রস্তুত।"
+                                                else -> "Hey! Your selected voice is active and ready."
                                             }
                                             onTestCartesiaVoice(testText)
                                         }
@@ -2618,7 +2428,9 @@ fun ConnectedHomeScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    BrainProviderType.entries.forEach { prov ->
+                                    BrainProviderType.entries
+                                        .filter { it != BrainProviderType.META_MUSE && it != BrainProviderType.MUSE_MCP }
+                                        .forEach { prov ->
                                         val active = selectedBrainProvider == prov
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
@@ -2636,11 +2448,12 @@ fun ConnectedHomeScreen(
                                                     BrainProviderType.OPENROUTER_FREE -> "OpenRouter"
                                                     BrainProviderType.GROQ_FREE -> "Groq"
                                                     BrainProviderType.LOCAL_OPENAI -> "Local"
+                                                    else -> prov.name
                                                 },
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 textAlign = TextAlign.Center,
                                                 color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
                                             )
                                         }
                                     }
@@ -2652,7 +2465,7 @@ fun ConnectedHomeScreen(
                                             localLlmUrlInput = it
                                             AgentPrefs.setLocalLlmUrl(context, it)
                                         },
-                                        label = { Text("Local Server URL (Ollama / AntiGem)") },
+                                        label = { Text("Local Server URL (Ollama / OpenAI-compatible)") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -2678,6 +2491,7 @@ fun ConnectedHomeScreen(
                         }
                     }
                 }
+
                     } // end AI card
                     // Card 3: About you and your preferences
                 if (page == PrefPage.PROFILE) {
@@ -2700,6 +2514,62 @@ fun ConnectedHomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        var assistantNameInput by remember {
+                            mutableStateOf(ai.skydive.agent.core.JarvisIdentity.effectiveName(context))
+                        }
+                        var assistantNameSavedMsg by remember { mutableStateOf<String?>(null) }
+
+                        OutlinedTextField(
+                            value = assistantNameInput,
+                            onValueChange = {
+                                assistantNameInput = it
+                                assistantNameSavedMsg = null
+                            },
+                            label = { Text("Assistant permanent name") },
+                            placeholder = { Text("e.g. Jarvis") },
+                            singleLine = true,
+                            supportingText = {
+                                Text("Locked from voice and chat. Only editable here in Settings.")
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .pressBounce {
+                                        val saved = ai.skydive.agent.core.JarvisIdentity.setNameFromSettings(context, assistantNameInput)
+                                        assistantNameInput = saved
+                                        assistantNameSavedMsg = "Locked as \"$saved\" (voice rename blocked)."
+                                        McpState.notifyPrefsUpdated()
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                    Text(
+                                        text = "Save Locked Name",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                            assistantNameSavedMsg?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SoftGreen,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
                         OutlinedTextField(
                             value = userNameInput,
                             onValueChange = {
@@ -2707,7 +2577,7 @@ fun ConnectedHomeScreen(
                                 AgentPrefs.setUserName(context, it)
                             },
                             label = { Text("Your name") },
-                            placeholder = { Text("e.g. Dipesh") },
+                            placeholder = { Text("e.g. Imran") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -2729,7 +2599,7 @@ fun ConnectedHomeScreen(
                                 AgentPrefs.setCustomInstructions(context, it)
                             },
                             label = { Text("Custom instructions") },
-                            placeholder = { Text("e.g. Reply in Hinglish, keep answers short, be friendly") },
+                            placeholder = { Text("e.g. Reply in Bangladeshi Bangla, keep answers short, be friendly") },
                             minLines = 2,
                             maxLines = 4,
                             modifier = Modifier.fillMaxWidth()
@@ -2871,7 +2741,7 @@ fun ConnectedHomeScreen(
                                 value = memTextInput,
                                 onValueChange = { memTextInput = it },
                                 label = { Text("What should Deepx remember?") },
-                                placeholder = { Text("e.g. I love Mahabharat and concise Hinglish replies.") },
+                                placeholder = { Text("e.g. Keep replies short in natural Bangla and remind me about meetings.") },
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth()
@@ -3469,6 +3339,289 @@ fun ConnectedHomeScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Owner Voiceprint Lock & Anti-Noise Guard
+                var strictNoiseGuard by remember { mutableStateOf(AgentPrefs.isStrictNoiseGuardEnabled(context)) }
+                var hasVoiceprint by remember { mutableStateOf(AgentPrefs.hasOwnerVoiceprint(context)) }
+                var voiceLockOn by remember { mutableStateOf(AgentPrefs.isOwnerVoiceLockEnabled(context)) }
+                var voiceLockStrict by remember { mutableStateOf(AgentPrefs.isOwnerVoiceLockStrict(context)) }
+                var enrollingVoice by remember { mutableStateOf(false) }
+                var testingVoice by remember { mutableStateOf(false) }
+                var captureLevel by remember { mutableStateOf(0f) }
+                var voiceLockStatus by remember { mutableStateOf<String?>(null) }
+                val voiceUiScope = rememberCoroutineScope()
+
+                Text("Owner Voice Lock & Noise Filter", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Recognizes only your voice and blocks fan, traffic, TV, and background chatter before sending audio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Strict Anti-Noise Guard", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Rejects ambient room noise and random false triggers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = strictNoiseGuard,
+                        onCheckedChange = { next: Boolean ->
+                            strictNoiseGuard = next
+                            AgentPrefs.setStrictNoiseGuardEnabled(context, next)
+                            McpState.notifyPrefsUpdated()
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Owner Voiceprint Lock", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = if (hasVoiceprint) {
+                                if (voiceLockOn) "Active: ignores other people's voices." else "Voiceprint saved (currently off)."
+                            } else {
+                                "Record your voice below so Jarvis recognizes only you."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (voiceLockOn && hasVoiceprint) SoftGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = voiceLockOn && hasVoiceprint,
+                        enabled = hasVoiceprint,
+                        onCheckedChange = { next: Boolean ->
+                            voiceLockOn = next
+                            AgentPrefs.setOwnerVoiceLockEnabled(context, next)
+                            McpState.notifyPrefsUpdated()
+                        }
+                    )
+                }
+
+                if (hasVoiceprint && voiceLockOn) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(false to "Balanced", true to "Strict").forEach { (isStrict, lbl) ->
+                            val sel = voiceLockStrict == isStrict
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 40.dp)
+                                    .pressBounce {
+                                        voiceLockStrict = isStrict
+                                        AgentPrefs.setOwnerVoiceLockStrict(context, isStrict)
+                                        McpState.notifyPrefsUpdated()
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (enrollingVoice || testingVoice) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { captureLevel.coerceIn(0.08f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .pressBounce {
+                                if (enrollingVoice || testingVoice) return@pressBounce
+                                if (!permissions.microphone) {
+                                    voiceLockStatus = "Allow Microphone permission first."
+                                    onRequestPermissionMic()
+                                    return@pressBounce
+                                }
+                                enrollingVoice = true
+                                voiceLockStatus = "Speak normally in Bangla for 3 seconds (e.g. 'হ্যালো জারভিস, আজকে আবহাওয়া কেমন?')"
+                                voiceUiScope.launch {
+                                    val sample = withContext(Dispatchers.IO) {
+                                        ai.skydive.agent.voice.OwnerVoiceLockEngine.captureVoiceSample(durationMs = 3000L) { lvl ->
+                                            captureLevel = lvl
+                                        }
+                                    }
+                                    val result = withContext(Dispatchers.IO) {
+                                        if (sample != null) {
+                                            ai.skydive.agent.voice.OwnerVoiceLockEngine.enrollFromPcmBuffers(context, listOf(sample))
+                                        } else {
+                                            ai.skydive.agent.voice.VoiceEnrollmentResult(false, 0, "Could not open microphone.")
+                                        }
+                                    }
+                                    enrollingVoice = false
+                                    captureLevel = 0f
+                                    hasVoiceprint = AgentPrefs.hasOwnerVoiceprint(context)
+                                    voiceLockOn = AgentPrefs.isOwnerVoiceLockEnabled(context)
+                                    voiceLockStatus = result.message
+                                    McpState.notifyPrefsUpdated()
+                                }
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+                            Text(
+                                text = if (enrollingVoice) "Recording…" else if (hasVoiceprint) "Re-record Voice" else "Record My Voice",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+
+                    if (hasVoiceprint) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .pressBounce {
+                                    if (enrollingVoice || testingVoice) return@pressBounce
+                                    if (!permissions.microphone) {
+                                        onRequestPermissionMic()
+                                        return@pressBounce
+                                    }
+                                    testingVoice = true
+                                    voiceLockStatus = "Say a short sentence to test match…"
+                                    voiceUiScope.launch {
+                                        val sample = withContext(Dispatchers.IO) {
+                                            ai.skydive.agent.voice.OwnerVoiceLockEngine.captureVoiceSample(durationMs = 2200L) { lvl ->
+                                                captureLevel = lvl
+                                            }
+                                        }
+                                        val res = withContext(Dispatchers.IO) {
+                                            if (sample != null) {
+                                                ai.skydive.agent.voice.OwnerVoiceLockEngine.verifyUtterance(
+                                                    context, listOf(sample), forceCheckEvenIfDisabled = true
+                                                )
+                                            } else null
+                                        }
+                                        testingVoice = false
+                                        captureLevel = 0f
+                                        voiceLockStatus = if (res == null) {
+                                            "Could not capture audio."
+                                        } else {
+                                            val pct = (res.score * 100).toInt()
+                                            if (res.matched) "Matched your voice ($pct%)."
+                                            else "Did not match ($pct%, needs ${(res.threshold * 100).toInt()}%+)."
+                                        }
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(if (testingVoice) "Testing…" else "Test", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+
+                        TextButton(onClick = {
+                            AgentPrefs.setOwnerVoiceprint(context, null)
+                            hasVoiceprint = false
+                            voiceLockOn = false
+                            voiceLockStatus = "Voiceprint cleared."
+                            McpState.notifyPrefsUpdated()
+                        }) {
+                            Text("Clear", color = SoftCoral, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                voiceLockStatus?.let { msg ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Adaptive Low-Network Smooth Mode
+                var lowNetMode by remember { mutableStateOf(AgentPrefs.getLowNetworkMode(context)) }
+                val activeNetProfile = remember(lowNetMode) { ai.skydive.agent.core.NetworkProfileManager.resolve(context) }
+
+                Text("Low-Network Smooth Mode", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (activeNetProfile.isLowData) {
+                        "Active: Low-Data mode (480p on-demand vision, 5x leaner audio packets, wide jitter buffer)."
+                    } else {
+                        "Active: Standard mode (720p adaptive vision, fast audio)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (activeNetProfile.isLowData) SoftGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("auto" to "Auto", "on" to "Low-Data ON", "off" to "Standard").forEach { (id, lbl) ->
+                        val sel = lowNetMode == id
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .pressBounce {
+                                    lowNetMode = id
+                                    AgentPrefs.setLowNetworkMode(context, id)
+                                    McpState.notifyPrefsUpdated()
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+
                     }
                     }
                 } // end VOICE card
@@ -3530,7 +3683,7 @@ fun ConnectedHomeScreen(
                                         "Running ${liteRtState.loadedModel} on ${(liteRtState.activeBackend ?: backendPref).uppercase()} · Load ${liteRtState.loadMs} ms$speedTag"
                                     }
                                     runtimeReady && LocalModelManager.activeReadyModel(context) != null -> "Ready · ${LocalModelManager.activeReadyModel(context)?.displayName} runs directly inside Deepx (GPU with CPU fallback)."
-                                    else -> "Runs Qwen 3, Qwen 2.5 & Gemma 4 right on your phone (AntiGem's LiteRT-LM ${LocalModelManager.RUNTIME_VERSION} engine) — zero Termux, zero API key."
+                                    else -> "Runs Qwen 3, Qwen 2.5 and Gemma 4 directly on your phone (LiteRT-LM ${LocalModelManager.RUNTIME_VERSION} engine), with zero API key needed."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (liteRtState.loadedModel != null || (runtimeReady && LocalModelManager.activeReadyModel(context) != null)) {
@@ -4281,7 +4434,7 @@ fun ConnectedHomeScreen(
                         var updateStatusMsg by remember { mutableStateOf<String?>(null) }
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Simple permissions only — calls, SMS, contacts & storage permissions have been removed.",
+                                text = "Grant the permissions needed for voice, screen control, and AI call answering.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -4325,6 +4478,15 @@ fun ConnectedHomeScreen(
                                 granted = permissions.backgroundAlert,
                                 onClick = onRequestPermissionNotifications
                             )
+                            if (ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL) {
+                                PermissionCard(
+                                    icon = Icons.Rounded.Call,
+                                    title = "AI Call Assistant (Phone & Answer Calls)",
+                                    description = "Let Jarvis receive incoming calls and talk to callers on your behalf",
+                                    granted = permissions.callAssistantReady,
+                                    onClick = onRequestPermissionCallAssistant
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
@@ -4427,12 +4589,12 @@ fun ConnectedHomeScreen(
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Connect with me", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        CreatorChannelRow(true, true) {
-                            openChannel(AgentPrefs.DEFAULT_YOUTUBE_CHANNEL_URL, "YouTube channel")
+                        CreatorChannelRow(youtube = true, original = true) {
+                            openChannel(AgentPrefs.getYouTubeChannelUrl(context), "YouTube channel")
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
-                        CreatorChannelRow(false, true) {
-                            openChannel(AgentPrefs.DEFAULT_WHATSAPP_CHANNEL_URL, "WhatsApp channel")
+                        CreatorChannelRow(youtube = false, original = true) {
+                            openChannel(AgentPrefs.getTelegramChannelUrl(context), "Telegram channel")
                         }
 
                         channelNotice?.let { msg ->
@@ -4441,6 +4603,27 @@ fun ConnectedHomeScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Original Developer Credit",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Built on DeepX Jarvis originally created by Dipesh Yadav (Dipeshkrydv). Customized & optimized for Bangladeshi users by Imran.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = { openChannel("https://github.com/Dipeshkrydv/deepx-jarvis", "GitHub repository") },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text("View Original Repo (Dipeshkrydv/deepx-jarvis)", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
@@ -5042,9 +5225,9 @@ private fun LivingVoiceOrbPanel(
     }
     val voiceLangPref by McpState.voiceLanguage.collectAsState()
     val shortLangTag = when (voiceLangPref) {
+        VoiceLanguagePref.BN_BD -> "বাংলা"
         VoiceLanguagePref.AUTO -> "AUTO"
-        VoiceLanguagePref.EN_IN -> "EN"
-        VoiceLanguagePref.HI_IN -> "HI"
+        VoiceLanguagePref.EN_US -> "EN"
     }
     val ownerFirstName = remember {
         AgentPrefs.getUserName(ctx).trim().split(Regex("\\s+")).firstOrNull().orEmpty()
@@ -5059,8 +5242,27 @@ private fun LivingVoiceOrbPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // 1. Clean single-line engine status pill: always shows Brain · Voice · Language + live connection state
-        val statusColor = if (brainLive) Color(0xFF259969) else Color(0xFFCA5858)
+        val prefsRev by McpState.prefsRevision.collectAsState()
+        val geminiConfigured = remember(prefsRev) { AgentPrefs.getEffectiveGeminiApiKey(ctx).isNotBlank() }
+        val callAssistantOn = remember(prefsRev) {
+            AgentPrefs.isCallAutoAnswerEnabled(ctx) || AgentPrefs.isVoipCallLiveTalkEnabled(ctx)
+        }
+        val voiceLockActive = remember(prefsRev) { AgentPrefs.isOwnerVoiceLockEnabled(ctx) }
+        val lowDataActive = remember(prefsRev) { ai.skydive.agent.core.NetworkProfileManager.resolve(ctx).isLowData }
+        val statusColor = when {
+            isPaused -> WarmAmber
+            callAssistantOn || geminiConfigured -> Color(0xFF259969)
+            else -> MaterialTheme.colorScheme.primary
+        }
+        val statusLabel = when {
+            isPaused -> "Jarvis paused"
+            voiceLockActive && lowDataActive -> "Voice Lock · Low-Data"
+            voiceLockActive -> "Owner Voice Lock on"
+            lowDataActive -> "Low-Data smooth mode"
+            callAssistantOn -> "Call AI active"
+            geminiConfigured -> "Gemini Live ready"
+            else -> "Jarvis ready"
+        }
         val statusBadge = if (isPaused) "Paused" else shortLangTag
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -5074,10 +5276,10 @@ private fun LivingVoiceOrbPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StudioTelemetryPill(
-                    label = if(brainLive) "AntiGem connected" else "AntiGem disconnected",
+                    label = statusLabel,
                     dotColor = statusColor,
                     monoBadge = statusBadge,
-                    pulsing = brainLive && !isPaused,
+                    pulsing = (callAssistantOn || geminiConfigured) && !isPaused,
                     onClick = onOpenSettings,
                     modifier = Modifier.weight(1f, fill = false)
                 )
@@ -6333,7 +6535,7 @@ private fun DirectChatPanel(
                         McpState.enqueueUserMessage("[VISUAL_MEDIA_TASK] $payload", source = "visual_flow_mcp")
                         ai.skydive.agent.education.VisualLessonState.markCardPending(card.badge, "image")
                     } else {
-                        ai.skydive.agent.education.VisualLessonState.setMediaStatus("Pair AntiGem + Google Flow for HD transparent renders")
+                        ai.skydive.agent.education.VisualLessonState.setMediaStatus("Connect Gemini API in Settings for HD renders")
                     }
                 },
                 onClose = { ai.skydive.agent.education.VisualLessonState.dismiss() }
@@ -6569,7 +6771,9 @@ private fun DirectChatPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 2.dp)
             )
-            for (opt in ai.skydive.agent.control.OneTaskModelOverride.entries) {
+            for (opt in ai.skydive.agent.control.OneTaskModelOverride.entries.filter {
+                it != ai.skydive.agent.control.OneTaskModelOverride.ANTIGEM
+            }) {
                 val active = oneTaskModel == opt
                 Surface(
                     shape = RoundedCornerShape(999.dp),

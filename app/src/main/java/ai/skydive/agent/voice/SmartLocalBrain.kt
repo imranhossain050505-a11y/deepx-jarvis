@@ -369,6 +369,9 @@ object SmartLocalBrain {
     fun containsDevanagari(text: String): Boolean =
         text.any { ch -> ch in '\u0900'..'\u097F' }
 
+    fun containsBengali(text: String): Boolean =
+        text.any { ch -> ch in '\u0980'..'\u09FF' }
+
     fun extractMusicPlayRequest(utterance: String): Pair<String, String?>? {
         val raw = utterance.trim()
         if (raw.isEmpty()) return null

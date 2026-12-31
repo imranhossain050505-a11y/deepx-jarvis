@@ -38,8 +38,12 @@
         <package android:name="com.openai.chatgpt" />
         <package android:name="org.telegram.messenger" />
         <package android:name="org.telegram.messenger.web" />
+        <package android:name="org.thunderdog.challegram" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.imo.android.imoim" />
+        <package android:name="com.imo.android.imoimbeta" />
+        <package android:name="com.imo.android.imoimhd" />
         <package android:name="com.google.android.gm" />
         <package android:name="com.sec.android.app.music" />
         <package android:name="com.miui.player" />

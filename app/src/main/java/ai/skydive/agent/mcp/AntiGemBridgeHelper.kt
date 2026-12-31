@@ -129,4 +129,41 @@ echo "✅ Skydive paired! Verify with: curl -sS -H 'Authorization: Bearer ${'$'}
 
     fun pcAdbBridgeCommand(port: Int = AgentPrefs.DEFAULT_PORT): String =
         "adb forward tcp:$port tcp:$port && python3 antigem_live_listener.py"
+
+    fun tunnelmoleCommand(port: Int = AgentPrefs.DEFAULT_PORT): String =
+        "tmole $port"
+
+    fun cloudflareQuickTunnelCommand(port: Int = AgentPrefs.DEFAULT_PORT): String =
+        "cloudflared tunnel --url http://127.0.0.1:$port"
+
+    fun tailscaleFunnelCommand(port: Int = AgentPrefs.DEFAULT_PORT): String =
+        "tailscale funnel --bg $port"
+
+    fun normalizePublicMcpUrl(publicBaseUrl: String): String {
+        val clean = publicBaseUrl.trim().trimEnd('/')
+        if (clean.isEmpty()) return "https://<your-tunnel-domain>/mcp"
+        val withHttps = if (clean.startsWith("https://", ignoreCase = true) ||
+            clean.startsWith("http://", ignoreCase = true)
+        ) {
+            clean
+        } else {
+            "https://$clean"
+        }
+        return if (withHttps.endsWith("/mcp", ignoreCase = true)) withHttps else "$withHttps/mcp"
+    }
+
+    /**
+     * Generates a ready-to-paste Muse.ai Custom Connector prompt for `https://muse.ai/`
+     * (Settings -> Connectors -> Add custom connector, or direct Muse chat prompt).
+     */
+    fun museCustomConnectorPrompt(publicBaseUrl: String): String {
+        val mcpUrl = normalizePublicMcpUrl(publicBaseUrl)
+        return """Create a Custom Connector for my Android phone DeepX-Jarvis remote MCP server, then connect to it:
+Name: DeepX Jarvis Phone
+Transport: remote streamable HTTP
+URL: $mcpUrl
+Auth: OAuth
+
+Once connected, call `get_status` to confirm the phone link. Always ask me before running risky actions (payments, deletes, sending messages)."""
+    }
 }

@@ -118,6 +118,24 @@ object JarvisCommandRouter {
             emitReply(trimmed, reply ?: "Phone control is paused. Say ‘resume’ to allow actions.", source, true, callbacks)
             return
         }
+        // Instant VoIP Call & Live Talk routing (WhatsApp, imo, Messenger, Telegram)
+        if (finalTranscript) {
+            ai.skydive.agent.call.VoipCallAssistant.parseVoiceCallCommand(trimmed)?.let { voipReq ->
+                callbacks.onBargeIn()
+                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ai.skydive.agent.call.VoipCallAssistant.placeOutgoingVoipCall(
+                        context = context,
+                        app = voipReq.app,
+                        contactQuery = voipReq.contactQuery,
+                        video = voipReq.video,
+                        liveAiTalk = voipReq.liveAiTalk,
+                        purposeNote = voipReq.talkNote
+                    )
+                }
+                if (revision == voiceRevision.get()) emitReply(trimmed, res.detail, source, true, callbacks)
+                return
+            }
+        }
         if (source == "voice" && finalTranscript) {
             val decision = ai.skydive.agent.voice.VoiceApproval.capture(trimmed)
             if (decision != null || ai.skydive.agent.automation.WhatsAppGroup.parse(trimmed) != null || ai.skydive.agent.voice.VoiceOrder.message(trimmed) != null ||
@@ -155,7 +173,8 @@ object JarvisCommandRouter {
                 return
             }
         }
-        val hindi = RichExplanationHub.containsDevanagari(trimmed)
+        val bangla = ai.skydive.agent.voice.SmartLocalBrain.containsBengali(trimmed) ||
+            ai.skydive.agent.core.AgentPrefs.getVoiceLanguage(context) != ai.skydive.agent.core.VoiceLanguagePref.EN_US
         val owner = if (source == "voice") ExecutionOwner.VOICE_TASK else ExecutionOwner.CHAT_TASK
 
         // --- LAYER 0A: Immediate Stop / Cancel / Barge-In (<5 ms) ---
@@ -168,7 +187,7 @@ object JarvisCommandRouter {
             ExecutionControlGate.pauseByUserTakeover(reason = "voice_stop")
             McpState.stopAllSpeechAndHud()
             val stopped = SmartLocalBrain.tryHandle(context, backend, trimmed)
-            val reply = stopped?.reply ?: if (hindi) "रोक दिया।" else "Stopped."
+            val reply = stopped?.reply ?: if (bangla) "থামিয়ে দিয়েছি।" else "Stopped."
             JarvisContextMemory.recordTurn(trimmed, reply, "stop")
             emitReply(trimmed, reply, source, fastSpeech = true, callbacks = callbacks)
             return
@@ -192,6 +211,29 @@ object JarvisCommandRouter {
             return
         }
         val screenPkg = ai.skydive.agent.accessibility.SkydiveAccessibilityService.foregroundPackage()
+        ai.skydive.agent.automation.FacebookAutomationPilot.parseVoiceCommand(trimmed)?.let { fbCmd ->
+            callbacks.onBargeIn()
+            val detail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                when (fbCmd) {
+                    is ai.skydive.agent.automation.FacebookVoiceCommand.ReadPost -> {
+                        val r = ai.skydive.agent.automation.FacebookAutomationPilot.readVisiblePost(context)
+                        r.post?.toSpokenSummary() ?: r.detail
+                    }
+                    is ai.skydive.agent.automation.FacebookVoiceCommand.React ->
+                        ai.skydive.agent.automation.FacebookAutomationPilot.reactToVisiblePost(context, fbCmd.reaction).detail
+                    is ai.skydive.agent.automation.FacebookVoiceCommand.ComposePost ->
+                        ai.skydive.agent.automation.FacebookAutomationPilot.composeFacebookPost(context, fbCmd.text, fbCmd.publishNow).detail
+                    is ai.skydive.agent.automation.FacebookVoiceCommand.CommentPost ->
+                        ai.skydive.agent.automation.FacebookAutomationPilot.commentOnVisiblePost(context, fbCmd.text, fbCmd.submitNow).detail
+                    is ai.skydive.agent.automation.FacebookVoiceCommand.NextPost -> {
+                        val r = ai.skydive.agent.automation.FacebookAutomationPilot.scrollToNextPost(context, readAfter = true)
+                        r.post?.toSpokenSummary() ?: r.detail
+                    }
+                }
+            }
+            if (revision == voiceRevision.get()) emitReply(trimmed, detail, source, true, callbacks)
+            return
+        }
         ai.skydive.agent.automation.ScreenVoice.parse(trimmed, screenPkg)?.let { command ->
             callbacks.onBargeIn()
             val detail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -263,7 +305,7 @@ object JarvisCommandRouter {
             callbacks.onBargeIn()
             callbacks.onKeepVoiceLoop()
             if (visual.explicitVisual) ai.skydive.agent.education.VisualLessonState.dismiss()
-            val ack = if (visual.hindi) "अभी देखता हूँ।" else
+            val ack = if (bangla) "একটু দেখছি।" else
                 "Sure, give me a moment."
             emitReply(trimmed, ack, source, true, callbacks)
             val speechBefore = McpState.chatTimeline.value.lastOrNull()
@@ -292,14 +334,14 @@ object JarvisCommandRouter {
 
         // --- LAYER 0B: Repeat Last Reply (<5 ms) ---
         val norm = trimmed.lowercase().trimEnd('.', '?', '!', '।').trim()
-        if (norm in setOf("repeat", "repeat that", "say that again", "what did you say", "phir se bolo", "dobara bolo", "दोबारा बोलो")) {
+        if (norm in setOf("repeat", "repeat that", "say that again", "what did you say", "আবার বলো", "আরেকবার বলো")) {
             JarvisSessionManager.recordRoutingLatency((System.nanoTime() - routingStartNs) / 1_000_000L)
             lease.let {
                 ExecutionControlGate.selectRoute(it, ExecutionRoute.SMALL_TALK)
                 ExecutionControlGate.finishCompleted(it, "repeat")
             }
             val reply = lastAssistantReply.ifBlank {
-                if (hindi) "मैंने अभी कुछ कहा नहीं है — बताइए क्या करना है?" else "I haven't said anything yet — what would you like to do?"
+                if (bangla) "আমি এখনো কিছু বলিনি। বলো কী করতে হবে?" else "I haven't said anything yet. What would you like to do?"
             }
             emitReply(trimmed, reply, source, fastSpeech = true, callbacks = callbacks)
             return
@@ -403,10 +445,10 @@ object JarvisCommandRouter {
                 return
             } else {
                 lease.let { ExecutionControlGate.finishBlocked(it, "desktop_required") }
-                val msg = if (hindi) {
-                    "AntiGem अभी कनेक्ट नहीं है — Settings में कनेक्ट करें या Auto चुनें।"
+                val msg = if (bangla) {
+                    "এখন কানেক্ট করা নেই। Settings থেকে কানেক্ট করুন বা Auto নির্বাচন করুন।"
                 } else {
-                    "AntiGem isn't connected right now. Pair AntiGem in Settings or switch back to Auto."
+                    "Not connected right now. Pair in Settings or switch back to Auto."
                 }
                 emitReply(trimmed, msg, source, fastSpeech = true, callbacks = callbacks)
                 return
@@ -422,8 +464,8 @@ object JarvisCommandRouter {
                 }
                 val seqBefore = McpState.currentReplySeq()
                 McpState.enqueueUserMessage(text = trimmed, source = source)
-                val ack = if (hindi) "अनुरोध AntiGem को भेज दिया है।"
-                    else "I’ve sent your ${if (heavyTask == "video_gen") "video" else "image"} request to AntiGem."
+                val ack = if (bangla) "অনুরোধটি পাঠানো হয়েছে।"
+                    else "I’ve sent your ${if (heavyTask == "video_gen") "video" else "image"} request."
                 lease.let { ExecutionControlGate.finishCompleted(it, "dispatched_$heavyTask") }
                 JarvisContextMemory.recordTurn(trimmed, ack, "antigem_$heavyTask")
                 emitReply(trimmed, ack, source, fastSpeech = true, callbacks = callbacks)
@@ -431,10 +473,10 @@ object JarvisCommandRouter {
                 return
             } else {
                 lease.let { ExecutionControlGate.finishBlocked(it, "desktop_required") }
-                val msg = if (hindi) {
-                    "इमेज या वीडियो बनाने के लिए पहले AntiGem जोड़ें।"
+                val msg = if (bangla) {
+                    "ছবি বা ভিডিও তৈরির জন্য আগে Settings থেকে কানেক্ট করুন।"
                 } else {
-                    "Connect AntiGem in Settings to request an image or video."
+                    "Connect in Settings to request an image or video."
                 }
                 emitReply(trimmed, msg, source, fastSpeech = true, callbacks = callbacks)
                 return
@@ -476,15 +518,15 @@ object JarvisCommandRouter {
             }
 
             val ack = when (heavyTask) {
-                "email" -> if (hindi) {
-                    "AntiGem के साथ ईमेल ड्राफ्ट तैयार कर रहा हूँ।"
+                "email" -> if (bangla) {
+                    "ইমেইল ড্রাফট তৈরি করছি, কিছুক্ষণের মধ্যে দেখাবো।"
                 } else {
-                    "Drafting that email with AntiGem now — I'll show it for your review shortly."
+                    "Drafting that email now. I'll show it for your review shortly."
                 }
-                else -> if (hindi) {
-                    "AntiGem इस पर काम कर रहा है। तब तक आप कोई और काम बोल सकते हैं।"
+                else -> if (bangla) {
+                    "ব্যাকগ্রাউন্ডে কাজটা করছি। এর মধ্যে অন্য কিছু বললে শুনছি।"
                 } else {
-                    "AntiGem is working on that in the background. I'm still listening if you need anything else."
+                    "Working on that in the background. I'm still listening if you need anything else."
                 }
             }
             lease.let { ExecutionControlGate.finishCompleted(it, "dispatched_$heavyTask") }
@@ -536,7 +578,7 @@ object JarvisCommandRouter {
                 return
             }
             lease.let { ExecutionControlGate.finishBlocked(it, "no_brain_ready") }
-            val hint = QwenLocalHub.friendlySetupHint(context, hindi = hindi)
+            val hint = QwenLocalHub.friendlySetupHint(context, hindi = false)
             McpState.setOrbState(VoiceOrbState.IDLE)
             emitReply(trimmed, hint, source, fastSpeech = true, callbacks = callbacks)
             return
@@ -629,7 +671,7 @@ object JarvisCommandRouter {
 
         lease.let { ExecutionControlGate.finishBlocked(it, "unhandled") }
         delay(20L)
-        val fallbackMsg = QwenLocalHub.friendlySetupHint(context, hindi = hindi)
+        val fallbackMsg = QwenLocalHub.friendlySetupHint(context, hindi = false)
         McpState.setOrbState(VoiceOrbState.IDLE)
         emitReply(trimmed, fallbackMsg, source, fastSpeech = true, callbacks = callbacks)
     }

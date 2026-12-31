@@ -245,6 +245,56 @@ class JarvisLiveToolsDispatcher(
                 )
             )
         }
+        add(
+            fnDecl(
+                name = "search_custom_knowledge",
+                description = "Search the user's added custom Skills and Knowledge Base packs (courses, language notes, video editing guides, custom workflows) so you follow their exact supplied knowledge.",
+                props = mapOf(
+                    "query" to prop("STRING", "Topic, keyword, or question to look up in the user's custom knowledge base")
+                ),
+                required = listOf("query")
+            )
+        )
+        add(
+            fnDecl(
+                name = "save_custom_skill_or_knowledge",
+                description = "Save a new custom Skill (workflow/instructions) or Knowledge Entry directly into the user's Skills & Knowledge Base when they ask you to learn or store knowledge/rules.",
+                props = mapOf(
+                    "kind" to prop("STRING", "'skill' or 'knowledge'"),
+                    "title" to prop("STRING", "Short clear title"),
+                    "topic_or_triggers" to prop("STRING", "Comma-separated keywords/topics"),
+                    "content" to prop("STRING", "Full skill instructions or knowledge text to follow")
+                ),
+                required = listOf("kind", "title", "content")
+            )
+        )
+        add(
+            fnDecl(
+                name = "facebook_post_action",
+                description = "Control Facebook or Facebook Lite posts smoothly: read the visible post (auto-expands See more), react (like, love, care, haha, wow, sad, angry), write a post draft, publish a post, comment on a post, or scroll to the next post.",
+                props = mapOf(
+                    "action" to prop("STRING", "read_post, react, write_post, publish_post, comment, or next_post"),
+                    "reaction" to prop("STRING", "For react: like, love, care, haha, wow, sad, or angry"),
+                    "text" to prop("STRING", "For write_post, publish_post, or comment: exact Bangla or English text"),
+                    "submit_comment" to prop("BOOLEAN", "For comment: true to submit immediately, false to leave as draft")
+                ),
+                required = listOf("action")
+            )
+        )
+        add(
+            fnDecl(
+                name = "place_voip_call",
+                description = "Place a live voice or video call on WhatsApp, imo, Messenger, or Telegram and optionally talk live with the person via speakerphone AI bridge. Respects Settings -> AI Call Assistant master & per-app toggles.",
+                props = mapOf(
+                    "app" to prop("STRING", "whatsapp, imo, messenger, or telegram"),
+                    "contact" to prop("STRING", "Contact name, alias, or phone number"),
+                    "video" to prop("BOOLEAN", "true for video call, false for voice call"),
+                    "live_ai_talk" to prop("BOOLEAN", "true to talk live on the call via Jarvis speakerphone bridge"),
+                    "purpose_note" to prop("STRING", "Optional short message or topic Jarvis should talk about on the call")
+                ),
+                required = listOf("app", "contact")
+            )
+        )
         add(fnDecl(name = "dial_number", description = "Prefill a phone number. Place a call only on explicit request.",
             props = mapOf("spoken_number" to prop("STRING", "Only the number words or digits"), "place_call" to prop("BOOLEAN", "Explicit call request")), required = listOf("spoken_number")))
         add(fnDecl(name = "scroll_and_open_item", description = "After launching the requested app, find and open a named item.",
@@ -1708,6 +1758,140 @@ class JarvisLiveToolsDispatcher(
                     }
                 )
                 "find_contact" -> callBackend("find_contact", buildJsonObject { put("query", args.str("query")) })
+                "search_custom_knowledge" -> {
+                    val q = args.str("query")
+                    val knowHits = ai.skydive.agent.core.SkillAndKnowledgeHub.searchKnowledge(context, q, limit = 4)
+                    val skillHits = ai.skydive.agent.core.SkillAndKnowledgeHub.matchSkillsInMemory(
+                        ai.skydive.agent.core.SkillAndKnowledgeHub.listSkills(context),
+                        q,
+                        maxSkills = 4
+                    )
+                    buildJsonObject {
+                        put("ok", true)
+                        put("skills", buildJsonArray {
+                            skillHits.forEach { s ->
+                                add(buildJsonObject {
+                                    put("name", s.name)
+                                    put("instructions", s.instructions)
+                                })
+                            }
+                        })
+                        put("knowledge", buildJsonArray {
+                            knowHits.forEach { k ->
+                                add(buildJsonObject {
+                                    put("title", k.title)
+                                    put("topic", k.topic)
+                                    put("content", k.content.take(2400))
+                                })
+                            }
+                        })
+                    }
+                }
+                "save_custom_skill_or_knowledge" -> {
+                    val kind = args.str("kind").lowercase()
+                    val title = args.str("title")
+                    val topicOrTriggers = args.str("topic_or_triggers")
+                    val content = args.str("content")
+                    if (title.isBlank() || content.isBlank()) {
+                        errorObj("Provide both title and content to save.")
+                    } else if (kind == "skill") {
+                        val saved = ai.skydive.agent.core.SkillAndKnowledgeHub.addOrUpdateSkill(
+                            context = context,
+                            name = title,
+                            instructions = content,
+                            triggersCsv = topicOrTriggers,
+                            alwaysActive = false
+                        )
+                        buildJsonObject {
+                            put("ok", true)
+                            put("kind", "skill")
+                            put("id", saved.id)
+                            put("title", saved.name)
+                        }
+                    } else {
+                        val saved = ai.skydive.agent.core.SkillAndKnowledgeHub.addOrUpdateKnowledge(
+                            context = context,
+                            title = title,
+                            topic = topicOrTriggers,
+                            content = content
+                        )
+                        buildJsonObject {
+                            put("ok", true)
+                            put("kind", "knowledge")
+                            put("id", saved.id)
+                            put("title", saved.title)
+                        }
+                    }
+                }
+                "facebook_post_action" -> {
+                    if (StandaloneTools.blocked()) {
+                        controlBlocked()
+                    } else {
+                        val act = args.str("action").lowercase(java.util.Locale.US)
+                        val fbRes = when (act) {
+                            "read_post", "read" ->
+                                ai.skydive.agent.automation.FacebookAutomationPilot.readVisiblePost(context)
+                            "react" -> {
+                                val r = ai.skydive.agent.automation.FacebookReaction.fromQuery(args.str("reaction"))
+                                    ?: ai.skydive.agent.automation.FacebookReaction.LIKE
+                                ai.skydive.agent.automation.FacebookAutomationPilot.reactToVisiblePost(context, r)
+                            }
+                            "write_post", "draft_post", "write" ->
+                                ai.skydive.agent.automation.FacebookAutomationPilot.composeFacebookPost(
+                                    context, args.str("text"), publishNow = false
+                                )
+                            "publish_post", "post" ->
+                                ai.skydive.agent.automation.FacebookAutomationPilot.composeFacebookPost(
+                                    context, args.str("text"), publishNow = true
+                                )
+                            "comment" ->
+                                ai.skydive.agent.automation.FacebookAutomationPilot.commentOnVisiblePost(
+                                    context,
+                                    args.str("text"),
+                                    submitNow = args["submit_comment"]?.jsonPrimitive?.booleanOrNull != false
+                                )
+                            "next_post", "next" ->
+                                ai.skydive.agent.automation.FacebookAutomationPilot.scrollToNextPost(context, readAfter = true)
+                            else -> ai.skydive.agent.automation.FacebookActionResult(false, "Unknown Facebook action: $act")
+                        }
+                        buildJsonObject {
+                            put("ok", fbRes.ok)
+                            put("detail", fbRes.detail)
+                            fbRes.post?.let { p ->
+                                put("author", p.author)
+                                put("body", p.body)
+                                put("engagement", p.engagement)
+                            }
+                        }
+                    }
+                }
+                "place_voip_call" -> {
+                    if (StandaloneTools.blocked()) {
+                        controlBlocked()
+                    } else {
+                        val app = ai.skydive.agent.call.VoipCallApp.fromQuery(args.str("app"))
+                        val contact = args.str("contact")
+                        if (app == null || contact.isBlank()) {
+                            errorObj("Specify both the app (WhatsApp, imo, Messenger, or Telegram) and contact name.")
+                        } else {
+                            val res = ai.skydive.agent.call.VoipCallAssistant.placeOutgoingVoipCall(
+                                context = context,
+                                app = app,
+                                contactQuery = contact,
+                                video = args["video"]?.jsonPrimitive?.booleanOrNull == true,
+                                liveAiTalk = args["live_ai_talk"]?.jsonPrimitive?.booleanOrNull != false,
+                                purposeNote = args.str("purpose_note")
+                            )
+                            buildJsonObject {
+                                put("ok", res.ok)
+                                put("app", res.app.displayName)
+                                put("contact", res.contactName)
+                                put("live_talk_started", res.liveTalkStarted)
+                                put("detail", res.detail)
+                            }
+                        }
+                    }
+                }
                 "call_contact_request" -> callBackend(
                     "call_contact",
                     buildJsonObject {

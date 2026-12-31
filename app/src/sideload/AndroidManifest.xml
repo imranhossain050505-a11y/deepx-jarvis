@@ -3,15 +3,26 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      Minimal sideload flavor manifest:
-      Only Floating Overlay (SYSTEM_ALERT_WINDOW) and Screen Control (AccessibilityService).
-      Calls, SMS, Contacts, All-Files Storage, DND, Write Settings, Battery Optimization, and
-      Notification Listener permissions are intentionally omitted to keep permissions simple
-      and minimize Android / Play Protect friction.
+      Sideload flavor permissions:
+      Floating Overlay, Screen Control (AccessibilityService), and optional Phone Call Assistant
+      (detect incoming calls, answer on user's behalf, identify caller from Contacts/Call Log).
     -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <application>
+        <receiver
+            android:name=".call.IncomingCallReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+
         <!-- Sideload uses the transparent circular Crystal Medallion overlay instead of Android's
              opaque square PiP box, avoiding shrunk corner/black-screen transitions on OEM ROMs. -->
         <activity

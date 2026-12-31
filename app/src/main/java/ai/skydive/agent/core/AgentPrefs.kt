@@ -24,10 +24,12 @@ enum class AgentMode(val wireValue: String) {
 }
 
 enum class BrainProviderType(val wireValue: String, val displayLabel: String) {
-    GEMINI_FREE("gemini_free", "Gemini Free API (AI Studio)"),
+    GEMINI_FREE("gemini_free", "Gemini API (Optional)"),
+    META_MUSE("meta_muse", "Meta Muse AI"),
+    MUSE_MCP("muse_mcp", "Muse.ai Account + Bridge"),
     OPENROUTER_FREE("openrouter_free", "OpenRouter Free (28+ Models)"),
     GROQ_FREE("groq_free", "Groq Ultra-Fast Free"),
-    LOCAL_OPENAI("local_openai", "Local On-Device / AntiGem / Ollama");
+    LOCAL_OPENAI("local_openai", "Local On-Device / Ollama");
 
     companion object {
         fun fromWire(raw: String?): BrainProviderType =
@@ -63,6 +65,18 @@ object AgentPrefs {
     private const val KEY_BRAIN_PROVIDER = "hybrid_brain_provider"
     private const val KEY_BRAIN_API_KEY = "hybrid_brain_api_key"
     private const val KEY_DEDICATED_GEMINI_API_KEY = "dedicated_gemini_api_key"
+    private const val KEY_MUSE_ACCOUNT_DEFAULT = "muse_account_default_enabled"
+    private const val KEY_MUSE_PHONE_BRIDGE = "muse_phone_action_bridge_enabled"
+    private const val KEY_MUSE_AUTO_SPEAK = "muse_auto_speak_replies_enabled"
+    private const val KEY_META_MUSE_API_KEY = "meta_muse_api_key"
+    private const val KEY_META_MUSE_MODEL = "meta_muse_model"
+    private const val KEY_META_MUSE_BASE_URL = "meta_muse_base_url"
+    private const val KEY_MUSE_WORKSPACE_URL = "muse_workspace_url"
+    private const val KEY_MUSE_MCP_URL = "muse_remote_mcp_url"
+    private const val KEY_MUSE_MCP_TOKEN = "muse_remote_mcp_token"
+    private const val KEY_MUSE_MCP_ENABLED = "muse_remote_mcp_enabled"
+    private const val KEY_MUSE_MCP_CACHED_TOOLS = "muse_remote_mcp_cached_tools"
+    private const val KEY_MUSE_TUNNEL_URL = "muse_connector_tunnel_url"
     private const val KEY_REDDIT_OAUTH_TOKEN = "reddit_oauth_token"
     private const val KEY_RAPIDAPI_KEY = "rapidapi_key"
     private const val KEY_RAPIDAPI_HOST = "rapidapi_host"
@@ -84,16 +98,43 @@ object AgentPrefs {
     private const val KEY_LOCAL_TTS_URL = "local_neural_tts_url"
     private const val KEY_LOCAL_TTS_VOICE = "local_neural_tts_voice"
     private const val KEY_YOUTUBE_CHANNEL_URL = "contact_youtube_channel_url"
-    private const val KEY_WHATSAPP_CHANNEL_URL = "contact_whatsapp_channel_url"
+    private const val KEY_TELEGRAM_CHANNEL_URL = "contact_telegram_channel_url"
 
-    const val DEFAULT_YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@Dipeshkyd"
-    const val DEFAULT_WHATSAPP_CHANNEL_URL = "https://whatsapp.com/channel/0029VbDfNJMBFLgTu35hw72h"
+    const val DEFAULT_YOUTUBE_CHANNEL_URL = "https://youtube.com/@imranthestylishking?si=GXPBjJnMdjiPF4ms"
+    const val DEFAULT_YOUTUBE_HANDLE = "@imranthestylishking"
+    const val DEFAULT_TELEGRAM_CHANNEL_URL = "https://t.me/imi114"
+    const val DEFAULT_TELEGRAM_HANDLE = "@imi114"
+
+    // Owner Voiceprint Lock & Anti-Noise Guard
+    private const val KEY_OWNER_VOICE_LOCK_ENABLED = "owner_voice_lock_enabled"
+    private const val KEY_OWNER_VOICE_LOCK_STRICT = "owner_voice_lock_strict"
+    private const val KEY_STRICT_NOISE_GUARD = "strict_noise_guard_enabled"
+    private const val KEY_OWNER_VOICEPRINT_VEC = "owner_voiceprint_vector_v1"
+
+    // Low-Network Adaptive Streaming Mode ("auto", "on", "off")
+    private const val KEY_LOW_NETWORK_MODE = "low_network_adaptive_mode"
+
+    // VoIP Calling & Live AI Talk (WhatsApp, imo, Messenger, Telegram) — master + per-app ON/OFF
+    private const val KEY_VOIP_CALL_LIVE_TALK = "voip_call_live_talk_enabled"
+    private const val KEY_VOIP_INCOMING_AUTO_ANSWER = "voip_incoming_auto_answer_enabled"
+    private const val KEY_VOIP_OUTGOING_LIVE_TALK = "voip_outgoing_live_talk_enabled"
+    private const val KEY_VOIP_APP_PREFIX = "voip_app_enabled_"
     private const val KEY_JARVIS_CHARACTER = "jarvis_character" // "aero", "nova", "lumi", "pulse"
     private const val KEY_ON_DEVICE_MODEL_ID = "on_device_litertlm_model_id"
     private const val KEY_ON_DEVICE_BACKEND = "on_device_litertlm_backend" // "gpu" or "cpu"
     private const val KEY_ON_DEVICE_ENABLED = "on_device_litertlm_enabled"
     private const val KEY_AUTO_HOLO_HUD = "auto_holo_hud_enabled"
     private const val KEY_HANDS_FREE_QUICK_SEND = "hands_free_quick_send"
+    private const val KEY_CALL_AUTO_ANSWER = "call_ai_auto_answer_enabled"
+    private const val KEY_CALL_ANSWER_DELAY_SEC = "call_ai_answer_delay_sec"
+    private const val KEY_CALL_FILTER_MODE = "call_ai_filter_mode"
+    private const val KEY_CALL_OWNER_CONTEXT = "call_ai_owner_context"
+    private const val KEY_CALL_CUSTOM_GREETING = "call_ai_custom_greeting"
+    private const val KEY_CALL_AUTO_SPEAKER = "call_ai_auto_speaker_enabled"
+    private const val KEY_CALL_AUTO_HANGUP = "call_ai_auto_hangup_enabled"
+    const val DEFAULT_CALL_ANSWER_DELAY_SEC = 5
+    const val DEFAULT_CALL_FILTER_MODE = "all"
+    const val DEFAULT_CALL_OWNER_CONTEXT = "আমি এখন একটু ব্যস্ত আছি। আপনার নাম ও কলের কারণ বলুন, আমি জানিয়ে দেব এবং উনি পরে কল ব্যাক করবেন।"
     private const val KEY_VOICE_IDLE_PROMPT_MS = "voice_idle_prompt_ms"
     const val DEFAULT_VOICE_IDLE_PROMPT_MS = 30_000L
     private const val KEY_COLOR_PALETTE = "ui_color_palette" // "winged_visor", "cobalt", "jade", "paper", "slate"
@@ -119,6 +160,12 @@ object AgentPrefs {
     const val DEFAULT_PORT = 8789
     val FALLBACK_PORTS: List<Int> = (8789..8799).toList()
     const val DEFAULT_LOCAL_LLM_URL = "http://127.0.0.1:11434/v1/chat/completions"
+    val GEMINI_PRO_MODEL_PRESETS = listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.8-flash", "gemini-2.5-flash-lite")
+    const val DEFAULT_META_MUSE_BASE_URL = "https://api.meta.ai/v1"
+    const val DEFAULT_META_MUSE_MODEL = "muse-spark-1.3"
+    const val META_MUSE_PORTAL_URL = "https://dev.meta.ai"
+    const val DEFAULT_MUSE_WORKSPACE_URL = "https://muse.ai/"
+    const val DEFAULT_MUSE_MCP_PRESET_URL = "https://api.useapi.net/v1/muse/mcp"
     const val DEFAULT_CARTESIA_MODEL_ID = "sonic-3.6"
     const val DEFAULT_CARTESIA_SPEED = 1.0f
     const val DEFAULT_CARTESIA_VOLUME = 1.0f
@@ -177,7 +224,7 @@ object AgentPrefs {
     }
 
     fun getVoiceLanguage(context: Context): VoiceLanguagePref {
-        val raw = prefs(context).getString(KEY_VOICE_LANGUAGE, VoiceLanguagePref.AUTO.wireValue)
+        val raw = prefs(context).getString(KEY_VOICE_LANGUAGE, VoiceLanguagePref.BN_BD.wireValue)
         return VoiceLanguagePref.fromWire(raw)
     }
 
@@ -333,6 +380,115 @@ object AgentPrefs {
         secrets.write(context, KEY_DEDICATED_GEMINI_API_KEY, apiKey.trim())
     }
 
+    // Muse.ai Account Mode (zero API key required: in-app muse.ai login + Bangla voice + phone control bridge)
+    fun isMuseAccountDefaultEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_MUSE_ACCOUNT_DEFAULT, true)
+
+    fun setMuseAccountDefaultEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MUSE_ACCOUNT_DEFAULT, enabled).apply()
+    }
+
+    fun isMusePhoneBridgeEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_MUSE_PHONE_BRIDGE, true)
+
+    fun setMusePhoneBridgeEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MUSE_PHONE_BRIDGE, enabled).apply()
+    }
+
+    fun isMuseAutoSpeakEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_MUSE_AUTO_SPEAK, true)
+
+    fun setMuseAutoSpeakEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MUSE_AUTO_SPEAK, enabled).apply()
+    }
+
+    fun getMetaMuseApiKey(context: Context): String =
+        secrets.read(context, KEY_META_MUSE_API_KEY).trim()
+
+    fun setMetaMuseApiKey(context: Context, apiKey: String) {
+        secrets.write(context, KEY_META_MUSE_API_KEY, apiKey.trim())
+    }
+
+    fun getEffectiveMetaMuseApiKey(context: Context): String {
+        val dedicated = getMetaMuseApiKey(context)
+        if (dedicated.isNotEmpty()) return dedicated
+        val brainKey = getBrainApiKey(context)
+        if (getBrainProvider(context) == BrainProviderType.META_MUSE && brainKey.isNotEmpty()) {
+            return brainKey
+        }
+        return ""
+    }
+
+    fun hasMetaMuseConfigured(context: Context): Boolean =
+        getEffectiveMetaMuseApiKey(context).isNotEmpty()
+
+    fun getMetaMuseModel(context: Context): String =
+        prefs(context).getString(KEY_META_MUSE_MODEL, DEFAULT_META_MUSE_MODEL)?.trim()
+            .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_META_MUSE_MODEL
+
+    fun setMetaMuseModel(context: Context, model: String) {
+        val clean = model.trim().ifEmpty { DEFAULT_META_MUSE_MODEL }
+        prefs(context).edit().putString(KEY_META_MUSE_MODEL, clean.take(80)).apply()
+    }
+
+    fun getMetaMuseBaseUrl(context: Context): String =
+        prefs(context).getString(KEY_META_MUSE_BASE_URL, DEFAULT_META_MUSE_BASE_URL)?.trim()
+            .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_META_MUSE_BASE_URL
+
+    fun setMetaMuseBaseUrl(context: Context, url: String) {
+        val clean = url.trim().ifEmpty { DEFAULT_META_MUSE_BASE_URL }
+        prefs(context).edit().putString(KEY_META_MUSE_BASE_URL, clean.take(256)).apply()
+    }
+
+    // Two-Way Muse.ai Workspace + Remote Streamable HTTP MCP Client + Muse Connector Tunnel
+    fun getMuseWorkspaceUrl(context: Context): String =
+        prefs(context).getString(KEY_MUSE_WORKSPACE_URL, DEFAULT_MUSE_WORKSPACE_URL)?.trim()
+            .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_MUSE_WORKSPACE_URL
+
+    fun setMuseWorkspaceUrl(context: Context, url: String) {
+        val clean = url.trim().ifEmpty { DEFAULT_MUSE_WORKSPACE_URL }
+        prefs(context).edit().putString(KEY_MUSE_WORKSPACE_URL, clean.take(256)).apply()
+    }
+
+    fun getMuseMcpUrl(context: Context): String =
+        prefs(context).getString(KEY_MUSE_MCP_URL, "")?.trim().orEmpty()
+
+    fun setMuseMcpUrl(context: Context, url: String) {
+        prefs(context).edit().putString(KEY_MUSE_MCP_URL, url.trim().take(512)).apply()
+    }
+
+    fun getMuseMcpToken(context: Context): String =
+        secrets.read(context, KEY_MUSE_MCP_TOKEN).trim()
+
+    fun setMuseMcpToken(context: Context, token: String) {
+        secrets.write(context, KEY_MUSE_MCP_TOKEN, token.trim())
+    }
+
+    fun isMuseMcpEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_MUSE_MCP_ENABLED, false) && getMuseMcpUrl(context).isNotBlank()
+
+    fun setMuseMcpEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MUSE_MCP_ENABLED, enabled).apply()
+    }
+
+    fun getMuseMcpCachedTools(context: Context): List<String> =
+        prefs(context).getString(KEY_MUSE_MCP_CACHED_TOOLS, "").orEmpty()
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    fun setMuseMcpCachedTools(context: Context, toolNames: List<String>) {
+        val clean = toolNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(200)
+        prefs(context).edit().putString(KEY_MUSE_MCP_CACHED_TOOLS, clean.joinToString("\n")).apply()
+    }
+
+    fun getMuseTunnelUrl(context: Context): String =
+        prefs(context).getString(KEY_MUSE_TUNNEL_URL, "")?.trim().orEmpty()
+
+    fun setMuseTunnelUrl(context: Context, url: String) {
+        prefs(context).edit().putString(KEY_MUSE_TUNNEL_URL, url.trim().trimEnd('/').take(256)).apply()
+    }
+
     // Optional BYOK slots for Reddit official OAuth Data API & custom RapidAPI plug-in endpoint
     fun getRedditOAuthToken(context: Context): String =
         secrets.read(context, KEY_REDDIT_OAUTH_TOKEN).trim()
@@ -394,10 +550,16 @@ object AgentPrefs {
     }
 
     fun getBrainModel(context: Context): String {
+        val provider = getBrainProvider(context)
+        if (provider == BrainProviderType.META_MUSE) {
+            return getMetaMuseModel(context)
+        }
         val saved = prefs(context).getString(KEY_BRAIN_MODEL, "")?.trim().orEmpty()
         if (saved.isNotEmpty()) return saved
-        return when (getBrainProvider(context)) {
-            BrainProviderType.GEMINI_FREE -> "gemini-3.8-flash"
+        return when (provider) {
+            BrainProviderType.GEMINI_FREE -> "gemini-2.5-pro"
+            BrainProviderType.META_MUSE -> DEFAULT_META_MUSE_MODEL
+            BrainProviderType.MUSE_MCP -> "muse-mcp"
             BrainProviderType.OPENROUTER_FREE -> "openrouter/free"
             BrainProviderType.GROQ_FREE -> "openai/gpt-oss-20b"
             BrainProviderType.LOCAL_OPENAI -> "qwen2.5:1.5b"
@@ -548,11 +710,66 @@ object AgentPrefs {
         prefs(context).edit().putBoolean(KEY_AUTO_HOLO_HUD, enabled).apply()
     }
 
+    // Hardened default: require explicit human confirmation before Send/Pay/Delete taps unless opted in.
     fun isHandsFreeQuickSendEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_HANDS_FREE_QUICK_SEND, ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL)
+        prefs(context).getBoolean(KEY_HANDS_FREE_QUICK_SEND, false)
 
     fun setHandsFreeQuickSendEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HANDS_FREE_QUICK_SEND, enabled).apply()
+    }
+
+    // AI Incoming Call Assistant (Auto-Answer & Speak on Owner's Behalf)
+    fun isCallAutoAnswerEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALL_AUTO_ANSWER, false)
+
+    fun setCallAutoAnswerEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALL_AUTO_ANSWER, enabled).apply()
+    }
+
+    fun getCallAnswerDelaySec(context: Context): Int =
+        prefs(context).getInt(KEY_CALL_ANSWER_DELAY_SEC, DEFAULT_CALL_ANSWER_DELAY_SEC).coerceIn(2, 25)
+
+    fun setCallAnswerDelaySec(context: Context, seconds: Int) {
+        prefs(context).edit().putInt(KEY_CALL_ANSWER_DELAY_SEC, seconds.coerceIn(2, 25)).apply()
+    }
+
+    fun getCallFilterMode(context: Context): String {
+        val raw = prefs(context).getString(KEY_CALL_FILTER_MODE, DEFAULT_CALL_FILTER_MODE)?.trim()?.lowercase().orEmpty()
+        return if (raw in setOf("all", "contacts", "unknown")) raw else DEFAULT_CALL_FILTER_MODE
+    }
+
+    fun setCallFilterMode(context: Context, mode: String) {
+        val clean = if (mode.trim().lowercase() in setOf("all", "contacts", "unknown")) mode.trim().lowercase() else DEFAULT_CALL_FILTER_MODE
+        prefs(context).edit().putString(KEY_CALL_FILTER_MODE, clean).apply()
+    }
+
+    fun getCallOwnerContext(context: Context): String =
+        prefs(context).getString(KEY_CALL_OWNER_CONTEXT, DEFAULT_CALL_OWNER_CONTEXT)?.trim().orEmpty()
+            .ifEmpty { DEFAULT_CALL_OWNER_CONTEXT }
+
+    fun setCallOwnerContext(context: Context, note: String) {
+        prefs(context).edit().putString(KEY_CALL_OWNER_CONTEXT, note.trim().take(500)).apply()
+    }
+
+    fun getCallCustomGreeting(context: Context): String =
+        prefs(context).getString(KEY_CALL_CUSTOM_GREETING, "")?.trim().orEmpty()
+
+    fun setCallCustomGreeting(context: Context, greeting: String) {
+        prefs(context).edit().putString(KEY_CALL_CUSTOM_GREETING, greeting.trim().take(300)).apply()
+    }
+
+    fun isCallAutoSpeakerEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALL_AUTO_SPEAKER, true)
+
+    fun setCallAutoSpeakerEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALL_AUTO_SPEAKER, enabled).apply()
+    }
+
+    fun isCallAutoHangupEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALL_AUTO_HANGUP, false)
+
+    fun setCallAutoHangupEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALL_AUTO_HANGUP, enabled).apply()
     }
 
     fun getColorPalette(context: Context): String {
@@ -593,12 +810,107 @@ object AgentPrefs {
         prefs(context).edit().putString(KEY_YOUTUBE_CHANNEL_URL, url.trim()).apply()
     }
 
-    fun getWhatsAppChannelUrl(context: Context): String =
-        prefs(context).getString(KEY_WHATSAPP_CHANNEL_URL, "")?.trim().orEmpty()
-            .ifEmpty { DEFAULT_WHATSAPP_CHANNEL_URL }
+    fun getTelegramChannelUrl(context: Context): String =
+        prefs(context).getString(KEY_TELEGRAM_CHANNEL_URL, "")?.trim().orEmpty()
+            .ifEmpty { DEFAULT_TELEGRAM_CHANNEL_URL }
 
-    fun setWhatsAppChannelUrl(context: Context, url: String) {
-        prefs(context).edit().putString(KEY_WHATSAPP_CHANNEL_URL, url.trim()).apply()
+    fun setTelegramChannelUrl(context: Context, url: String) {
+        prefs(context).edit().putString(KEY_TELEGRAM_CHANNEL_URL, url.trim()).apply()
+    }
+
+    // Owner Voiceprint Lock & Anti-Noise Guard
+    fun isStrictNoiseGuardEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_STRICT_NOISE_GUARD, true)
+
+    fun setStrictNoiseGuardEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_STRICT_NOISE_GUARD, enabled).apply()
+    }
+
+    fun isOwnerVoiceLockEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_OWNER_VOICE_LOCK_ENABLED, false) && hasOwnerVoiceprint(context)
+
+    fun setOwnerVoiceLockEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_OWNER_VOICE_LOCK_ENABLED, enabled).apply()
+    }
+
+    fun isOwnerVoiceLockStrict(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_OWNER_VOICE_LOCK_STRICT, false)
+
+    fun setOwnerVoiceLockStrict(context: Context, strict: Boolean) {
+        prefs(context).edit().putBoolean(KEY_OWNER_VOICE_LOCK_STRICT, strict).apply()
+    }
+
+    fun hasOwnerVoiceprint(context: Context): Boolean =
+        !prefs(context).getString(KEY_OWNER_VOICEPRINT_VEC, "").isNullOrBlank()
+
+    fun getOwnerVoiceprint(context: Context): FloatArray? {
+        val raw = prefs(context).getString(KEY_OWNER_VOICEPRINT_VEC, "")?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val parts = raw.split(',')
+        if (parts.isEmpty()) return null
+        val arr = FloatArray(parts.size)
+        for (i in parts.indices) {
+            val v = parts[i].toFloatOrNull() ?: return null
+            arr[i] = v
+        }
+        return arr
+    }
+
+    fun setOwnerVoiceprint(context: Context, vector: FloatArray?) {
+        val editor = prefs(context).edit()
+        if (vector == null || vector.isEmpty()) {
+            editor.remove(KEY_OWNER_VOICEPRINT_VEC)
+            editor.putBoolean(KEY_OWNER_VOICE_LOCK_ENABLED, false)
+        } else {
+            val serialized = vector.joinToString(",") { "%.5f".format(java.util.Locale.US, it) }
+            editor.putString(KEY_OWNER_VOICEPRINT_VEC, serialized)
+        }
+        editor.apply()
+    }
+
+    // Low-Network Adaptive Mode ("auto", "on", "off")
+    fun getLowNetworkMode(context: Context): String {
+        val raw = prefs(context).getString(KEY_LOW_NETWORK_MODE, "auto")?.trim()?.lowercase().orEmpty()
+        return if (raw in setOf("auto", "on", "off")) raw else "auto"
+    }
+
+    fun setLowNetworkMode(context: Context, mode: String) {
+        val clean = if (mode.trim().lowercase() in setOf("auto", "on", "off")) mode.trim().lowercase() else "auto"
+        prefs(context).edit().putString(KEY_LOW_NETWORK_MODE, clean).apply()
+    }
+
+    // VoIP Calling & Live AI Talk (WhatsApp, imo, Messenger, Telegram)
+    fun isVoipCallLiveTalkEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VOIP_CALL_LIVE_TALK, false)
+
+    fun setVoipCallLiveTalkEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VOIP_CALL_LIVE_TALK, enabled).apply()
+    }
+
+    fun isVoipIncomingAutoAnswerEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VOIP_INCOMING_AUTO_ANSWER, true)
+
+    fun setVoipIncomingAutoAnswerEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VOIP_INCOMING_AUTO_ANSWER, enabled).apply()
+    }
+
+    fun isVoipOutgoingLiveTalkEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VOIP_OUTGOING_LIVE_TALK, true)
+
+    fun setVoipOutgoingLiveTalkEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VOIP_OUTGOING_LIVE_TALK, enabled).apply()
+    }
+
+    fun isVoipAppEnabled(context: Context, appKey: String): Boolean {
+        val clean = appKey.trim().lowercase(java.util.Locale.US)
+        if (clean.isEmpty()) return false
+        return prefs(context).getBoolean("$KEY_VOIP_APP_PREFIX$clean", true)
+    }
+
+    fun setVoipAppEnabled(context: Context, appKey: String, enabled: Boolean) {
+        val clean = appKey.trim().lowercase(java.util.Locale.US)
+        if (clean.isEmpty()) return
+        prefs(context).edit().putBoolean("$KEY_VOIP_APP_PREFIX$clean", enabled).apply()
     }
 
     fun setLocalTtsVoice(context: Context, voiceId: String) {
@@ -653,8 +965,10 @@ object AgentPrefs {
     fun hasLiveHybridBrainConfigured(context: Context): Boolean {
         val provider = getBrainProvider(context)
         return provider == BrainProviderType.LOCAL_OPENAI ||
+            isMuseMcpEnabled(context) ||
             getBrainApiKey(context).isNotEmpty() ||
-            getEffectiveGeminiApiKey(context).isNotEmpty()
+            getEffectiveGeminiApiKey(context).isNotEmpty() ||
+            hasMetaMuseConfigured(context)
     }
 
     fun endpointUrl(context: Context): String =

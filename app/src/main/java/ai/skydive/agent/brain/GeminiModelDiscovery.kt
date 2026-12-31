@@ -22,12 +22,13 @@ internal object GeminiModelDiscovery {
         "gemini-3.1-flash-live-preview",
         "gemini-2.5-flash-native-audio-preview-12-2025"
     )
-    // Official Google AI Studio GA fast grounded search models (Nov 2026+): gemini-4-hydrogen is free-tier capable!
     private val searchOrder = listOf(
+        "gemini-2.5-pro",
+        "gemini-3.1-pro",
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
         "gemini-2.5-flash",
+        "gemini-3.5-flash-lite",
         "gemini-2.5-flash-lite",
         "gemini-2.0-flash"
     )
@@ -123,6 +124,12 @@ internal object GeminiModelDiscovery {
     fun transcribeLiveModels(key:String) = available(key)?.live.orEmpty().filter { "transcribe" in it }
     fun extendedThinkingLiveModels(key:String) = available(key)?.live.orEmpty().filter { "extended-thinking" in it }
     fun searchModels(key:String) = available(key)?.search.orEmpty().take(4)
+    fun selectableBrainModels(key:String):List<String> {
+        val discovered = available(key)?.search.orEmpty()
+        return (discovered.filter { "pro" in it || "flash" in it } + ai.skydive.agent.core.AgentPrefs.GEMINI_PRO_MODEL_PRESETS)
+            .distinct()
+            .take(8)
+    }
     fun search(key:String):String = searchModels(key).firstOrNull() ?: throw java.io.IOException("No Gemini generateContent model available")
     fun ttsModels(key:String) = available(key)?.tts.orEmpty()
     fun imageModels(key:String) = available(key)?.image.orEmpty()
