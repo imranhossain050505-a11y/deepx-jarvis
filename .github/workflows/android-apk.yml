@@ -16,13 +16,17 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK (API 36)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;35.0.0" "platform-tools"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -30,7 +34,9 @@ jobs:
       - name: Run Unit Tests & Build Sideload Debug APK
         env:
           UPDATE_REPO: ${{ github.repository }}
-        run: ./gradlew testSideloadDebugUnitTest assembleSideloadDebug --stacktrace --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew testSideloadDebugUnitTest assembleSideloadDebug --stacktrace --no-daemon
 
       - name: Upload Sideload Debug APK
         uses: actions/upload-artifact@v4
