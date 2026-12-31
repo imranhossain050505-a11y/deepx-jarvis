@@ -278,7 +278,12 @@ class McpBackendVerificationTest {
 
         val sampleFile = File(context.filesDir, "skydive_verify_note.txt")
         sampleFile.writeText("hello skydive test")
-        val confirmedDel = toolPayload("delete_file", buildJsonObject { put("path", sampleFile.path); put("confirmed", true) })
+        // Remote MCP callers cannot spoof confirmed=true for destructive file tools (security hardening)
+        val remoteSpoofDel = toolPayload("delete_file", buildJsonObject { put("path", sampleFile.path); put("confirmed", true) })
+        assertEquals(true, remoteSpoofDel["needs_confirmation"]?.jsonPrimitive?.booleanOrNull)
+        assertTrue(sampleFile.exists())
+        // On-device confirmed approval executes soft-delete to Skydive Trash and supports restore
+        val confirmedDel = backend.call("delete_file", buildJsonObject { put("path", sampleFile.path); put("confirmed", true) }).payload
         val trashName = confirmedDel["trash_name"]?.jsonPrimitive?.contentOrNull
         assertNotNull("delete_file returned: $confirmedDel", trashName)
         assertFalse(sampleFile.exists())
