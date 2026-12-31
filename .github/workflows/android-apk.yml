@@ -36,7 +36,11 @@ jobs:
           UPDATE_REPO: ${{ github.repository }}
         run: |
           chmod +x gradlew
-          ./gradlew testSideloadDebugUnitTest assembleSideloadDebug --stacktrace --no-daemon
+          if ! ./gradlew testSideloadDebugUnitTest assembleSideloadDebug --stacktrace --no-daemon; then
+            echo "=== FAILED UNIT TEST DETAILS ==="
+            grep -rn -A 8 "<failure " app/build/test-results/ || true
+            exit 1
+          fi
 
       - name: Upload Sideload Debug APK
         uses: actions/upload-artifact@v4
